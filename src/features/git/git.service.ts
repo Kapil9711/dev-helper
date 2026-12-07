@@ -2,6 +2,11 @@ import { gitHelper } from "../../shared/helpers/gitParsers/parser.controller.ts"
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { exec, ExecResult, quoteShell } from "../../shared/helpers/shell/exec.ts";
+import {
+  buildSkippedPullResult,
+  isMissingRemoteBranchError,
+  shouldCheckMissingRemoteForInputBranch,
+} from "./git.pull.utils.ts";
 import Enquirer from "enquirer";
 
 const enquirer = new Enquirer();
@@ -192,7 +197,27 @@ class GitCommandServices {
     );
   }
 
-  async gitPull(inputBranch?: string): Promise<ExecResult> {
+  private async createSkippedPullResult(
+    remote: string,
+    branch: string,
+    durationMs = 0,
+  ): Promise<ExecResult> {
+    const skipped = buildSkippedPullResult(remote, branch, durationMs);
+    await output.info(skipped.stdout);
+    return skipped;
+  }
+
+  /**
+   * Pulls changes from the remote repository.
+   *
+   * @param inputBranch - Optional remote branch name to pull from.
+   * @param pullOptions - Optional behavior flags (e.g. skip pull when remote branch does not exist yet).
+   * @returns Execution result of the pull operation.
+   */
+  async gitPull(
+    inputBranch?: string,
+    pullOptions?: { skipMissingRemote?: boolean },
+  ): Promise<ExecResult> {
     const isGitRepo = await gitHelper.isRepository();
 
     let result: ExecResult = {
@@ -237,8 +262,22 @@ class GitCommandServices {
       return result;
     }
 
-    // If input branch is specified, pull from it
+    // If input branch is specified, pull from it (unless it's the current local-only branch and skipMissingRemote is enabled)
     if (inputBranch) {
+      if (
+        shouldCheckMissingRemoteForInputBranch(
+          inputBranch,
+          currentBranch.current,
+          currentBranch.upstream,
+          pullOptions?.skipMissingRemote,
+        )
+      ) {
+        const exists = await gitHelper.remoteBranchExists(inputBranch, remote);
+        if (!exists) {
+          return this.createSkippedPullResult(remote, inputBranch);
+        }
+      }
+
       await output.info(`Pulling from ${remote} ${inputBranch}...`);
       return await exec(
         `git pull ${quoteShell(remote)} ${quoteShell(inputBranch)}`,
@@ -260,6 +299,18 @@ class GitCommandServices {
     );
 
     if (!result.success) {
+      // WHY: In puplwc, a newly created local branch has no remote branch yet;
+      // skipping the pull lets the subsequent push step create the remote branch.
+      if (
+        pullOptions?.skipMissingRemote &&
+        isMissingRemoteBranchError(result.stderr, remote, currentBranch.current)
+      ) {
+        return this.createSkippedPullResult(
+          remote,
+          currentBranch.current,
+          result.durationMs,
+        );
+      }
       return result;
     }
 

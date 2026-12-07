@@ -310,7 +310,9 @@ class GitCommandController {
       chalk.blueBright("3/4 Step (pulling from remote branch)"),
       0,
     );
-    const pullResult = await gitCommandService.gitPull(inputBranch);
+    const pullResult = await gitCommandService.gitPull(inputBranch, {
+      skipMissingRemote: true,
+    });
     await output.autoPrint(pullResult, options);
     if (!pullResult.success) return;
 
