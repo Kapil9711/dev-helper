@@ -115,8 +115,7 @@ export function Topbar() {
 
   return (
     <header
-      className="sticky top-0 flex h-16 items-center justify-between border-b vh-border vh-bg-sidebar/95 px-4 backdrop-blur-md transition-colors md:px-7"
-      style={{ zIndex: 90 }}
+      className="sticky top-0 z-30 flex h-16 items-center justify-between border-b vh-border vh-bg-sidebar/95 px-4 backdrop-blur-md transition-colors md:px-7"
     >
       <div className="flex items-center gap-3">
         {/* Mobile / Desktop Quick Sidebar Toggle */}

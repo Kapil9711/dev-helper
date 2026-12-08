@@ -77,21 +77,66 @@ export interface LogsDatabase {
   close: () => void;
 }
 
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
+function stableStringify(
+  value: unknown,
+  seen: WeakSet<object> = new WeakSet(),
+): string {
+  if (value === null || value === undefined) {
+    return value === null ? "null" : "undefined";
+  }
+
+  if (typeof value === "bigint") {
+    return JSON.stringify(value.toString());
+  }
+
+  if (typeof value !== "object") {
     return JSON.stringify(value) ?? "undefined";
   }
 
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
+  if (seen.has(value)) {
+    return '"[Circular]"';
   }
 
-  const record = value as Record<string, unknown>;
+  seen.add(value);
 
-  return `{${Object.keys(record)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-    .join(",")}}`;
+  try {
+    if (value instanceof Date) {
+      return JSON.stringify(
+        Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString(),
+      );
+    }
+
+    if (value instanceof RegExp) {
+      return JSON.stringify(value.toString());
+    }
+
+    if (value instanceof Error) {
+      return stableStringify(
+        {
+          name: value.name,
+          message: value.message,
+          ...(value.stack ? { stack: value.stack } : {}),
+        },
+        seen,
+      );
+    }
+
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => stableStringify(item, seen)).join(",")}]`;
+    }
+
+    const record = value as Record<string, unknown>;
+
+    return `{${Object.keys(record)
+      .sort()
+      .map(
+        (key) =>
+          `${JSON.stringify(key)}:${stableStringify(record[key], seen)}`,
+      )
+      .join(",")}}`;
+  } finally {
+    seen.delete(value);
+  }
 }
 
 function sha256(value: unknown): string {
@@ -205,6 +250,9 @@ export function createLogsDatabase(): LogsDatabase {
     CREATE INDEX IF NOT EXISTS idx_request_details_url
       ON network_request_details(url);
 
+    CREATE INDEX IF NOT EXISTS idx_request_details_dedupe
+      ON network_request_details(app_name, method, url, status);
+
     CREATE TABLE IF NOT EXISTS console_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       fingerprint TEXT NOT NULL UNIQUE,
@@ -255,6 +303,52 @@ export function createLogsDatabase(): LogsDatabase {
         network_requests.last_seen,
         excluded.last_seen
       )
+  `);
+
+  const bumpRequestCount = db.prepare(`
+    UPDATE network_requests
+    SET
+      count = count + 1,
+      last_seen = MAX(last_seen, ?)
+    WHERE fingerprint = ?
+  `);
+
+  const findDetailByRequestId = db.prepare(`
+    SELECT method, url, params_json
+    FROM network_request_details
+    WHERE app_name = ? AND request_id = ?
+  `);
+
+  const deleteDuplicateDetailByStatus = db.prepare(`
+    DELETE FROM network_request_details
+    WHERE app_name = ?
+      AND method = ?
+      AND url = ?
+      AND COALESCE(params_json, '') = COALESCE(?, '')
+      AND status = ?
+      AND request_id != ?
+  `);
+
+  const deleteDuplicateDetailByError = db.prepare(`
+    DELETE FROM network_request_details
+    WHERE app_name = ?
+      AND method = ?
+      AND url = ?
+      AND COALESCE(params_json, '') = COALESCE(?, '')
+      AND status IS NULL
+      AND error IS NOT NULL
+      AND request_id != ?
+  `);
+
+  const deleteDuplicateDetailUnknown = db.prepare(`
+    DELETE FROM network_request_details
+    WHERE app_name = ?
+      AND method = ?
+      AND url = ?
+      AND COALESCE(params_json, '') = COALESCE(?, '')
+      AND status IS NULL
+      AND error IS NULL
+      AND request_id != ?
   `);
 
   const linkRequest = db.prepare(`
@@ -356,33 +450,12 @@ export function createLogsDatabase(): LogsDatabase {
         THEN excluded.url
         ELSE network_request_details.url
       END,
-      status = COALESCE(
-        excluded.status,
-        network_request_details.status
-      ),
-      status_text = COALESCE(
-        excluded.status_text,
-        network_request_details.status_text
-      ),
-      response_headers_json = CASE
-        WHEN excluded.response_headers_json IS NOT NULL
-        THEN excluded.response_headers_json
-        ELSE network_request_details.response_headers_json
-      END,
-      response_body_json = CASE
-        WHEN excluded.response_body_json IS NOT NULL
-        THEN excluded.response_body_json
-        ELSE network_request_details.response_body_json
-      END,
-      duration_ms = COALESCE(
-        excluded.duration_ms,
-        network_request_details.duration_ms
-      ),
-      error = CASE
-        WHEN excluded.error IS NOT NULL THEN excluded.error
-        WHEN excluded.status IS NOT NULL AND excluded.status < 400 THEN NULL
-        ELSE network_request_details.error
-      END,
+      status = excluded.status,
+      status_text = excluded.status_text,
+      response_headers_json = excluded.response_headers_json,
+      response_body_json = excluded.response_body_json,
+      duration_ms = excluded.duration_ms,
+      error = excluded.error,
       completed_at = excluded.completed_at,
       updated_at = MAX(
         network_request_details.updated_at,
@@ -431,7 +504,9 @@ export function createLogsDatabase(): LogsDatabase {
             | { fingerprint: string }
             | undefined;
 
-          if (!existingLink) {
+          if (existingLink) {
+            bumpRequestCount.run(event.timestamp, existingLink.fingerprint);
+          } else {
             const fingerprint = sha256({
               appName: event.appName,
               method: normalizedMethod,
@@ -535,6 +610,23 @@ export function createLogsDatabase(): LogsDatabase {
             linkRequest.run(event.appName, requestId, fingerprint);
           }
 
+          const existingDetail = findDetailByRequestId.get(
+            event.appName,
+            requestId,
+          ) as
+            | { method: string; url: string; params_json: string | null }
+            | undefined;
+
+          const resolvedMethod =
+            typeof event.method === "string" && event.method.trim().length > 0
+              ? event.method.toUpperCase()
+              : (existingDetail?.method ?? "UNKNOWN");
+          const resolvedUrl =
+            typeof event.url === "string" && event.url.length > 0
+              ? event.url
+              : (existingDetail?.url ?? "");
+          const resolvedParamsJson = existingDetail?.params_json ?? null;
+
           const status = typeof event.status === "number" ? event.status : null;
           const durationMs = typeof event.durationMs === "number" ? event.durationMs : null;
           let error: string | null = null;
@@ -542,6 +634,37 @@ export function createLogsDatabase(): LogsDatabase {
             error = event.error.trim();
           } else if (status !== null && status >= 400) {
             error = `HTTP ${status}`;
+          }
+
+          // Replace any older detail row for the same (app, method, url, params, statusBucket)
+          // even if it came from a different requestId/session, while keeping different statuses separate.
+          if (resolvedUrl.length > 0) {
+            if (status !== null) {
+              deleteDuplicateDetailByStatus.run(
+                event.appName,
+                resolvedMethod,
+                resolvedUrl,
+                resolvedParamsJson,
+                status,
+                requestId,
+              );
+            } else if (error !== null) {
+              deleteDuplicateDetailByError.run(
+                event.appName,
+                resolvedMethod,
+                resolvedUrl,
+                resolvedParamsJson,
+                requestId,
+              );
+            } else {
+              deleteDuplicateDetailUnknown.run(
+                event.appName,
+                resolvedMethod,
+                resolvedUrl,
+                resolvedParamsJson,
+                requestId,
+              );
+            }
           }
 
           if (fingerprint) {
@@ -559,15 +682,13 @@ export function createLogsDatabase(): LogsDatabase {
           upsertResponseDetail.run(
             event.appName,
             requestId,
-            typeof event.method === "string"
-              ? event.method.toUpperCase()
-              : "UNKNOWN",
-            typeof event.url === "string" ? event.url : "",
-            typeof event.status === "number" ? event.status : null,
+            resolvedMethod,
+            resolvedUrl,
+            status,
             typeof event.statusText === "string" ? event.statusText : null,
             toJson(event.headers),
             toJson(event.body),
-            typeof event.durationMs === "number" ? event.durationMs : null,
+            durationMs,
             typeof event.error === "string" ? event.error : null,
             event.timestamp,
             event.timestamp,
