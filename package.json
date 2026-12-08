@@ -22,12 +22,15 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "docs"
   ],
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build && npm run typecheck"
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "prepublishOnly": "npm run build && npm run typecheck && npm test"
   },
   "keywords": [],
   "author": "",

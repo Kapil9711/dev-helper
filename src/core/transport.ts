@@ -1,9 +1,10 @@
 import { io, type Socket } from "socket.io-client";
-import type { VHEvent } from "./types.js";
+import type { VHEvent, VHTransportLike } from "./types.js";
 
 export interface TransportOptions {
   serverUrl: string;
   timeoutMs?: number;
+  silent?: boolean;
 }
 
 interface BatchAck {
@@ -12,12 +13,17 @@ interface BatchAck {
   error?: string;
 }
 
-export class VHTransport {
+/**
+ * Socket.IO transport for sending batched VH events to the VH Dev Helper server.
+ */
+export class VHTransport implements VHTransportLike {
   private readonly socket: Socket;
   private readonly timeoutMs: number;
+  private readonly silent: boolean;
 
   constructor(options: TransportOptions) {
     this.timeoutMs = options.timeoutMs ?? 5000;
+    this.silent = options.silent ?? false;
 
     this.socket = io(options.serverUrl, {
       autoConnect: true,
@@ -29,15 +35,21 @@ export class VHTransport {
     });
 
     this.socket.on("connect", () => {
-      console.log("[VH Client] Connected:", this.socket.id);
+      if (!this.silent) {
+        console.log("[VH Client] Connected:", this.socket.id);
+      }
     });
 
     this.socket.on("connect_error", (error) => {
-      console.error("[VH Client] Connection error:", error.message);
+      if (!this.silent) {
+        console.error("[VH Client] Connection error:", error.message);
+      }
     });
 
     this.socket.on("disconnect", (reason) => {
-      console.log("[VH Client] Disconnected:", reason);
+      if (!this.silent) {
+        console.log("[VH Client] Disconnected:", reason);
+      }
     });
   }
 
@@ -59,8 +71,6 @@ export class VHTransport {
       };
 
       const onConnectError = (error: Error) => {
-        // Socket.IO may reconnect after this; this send attempt fails
-        // rather than waiting indefinitely.
         cleanup();
         reject(new Error(`Unable to connect to VH server: ${error.message}`));
       };
@@ -75,8 +85,6 @@ export class VHTransport {
       this.socket.once("connect", onConnect);
       this.socket.once("connect_error", onConnectError);
 
-      // Recheck after registering listeners to avoid missing a connection
-      // that happens between the initial check and listener registration.
       if (this.socket.connected) {
         onConnect();
       }
@@ -119,7 +127,9 @@ export class VHTransport {
           return;
         }
 
-        console.log(`[VH Client] Server acknowledged ${events.length} events`);
+        if (!this.silent) {
+          console.log(`[VH Client] Server acknowledged ${events.length} events`);
+        }
 
         finish();
       });
@@ -127,6 +137,7 @@ export class VHTransport {
   }
 
   async destroy(): Promise<void> {
+    this.socket.removeAllListeners();
     this.socket.disconnect();
   }
 

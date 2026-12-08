@@ -1,1 +1,1 @@
-export { VHClient, VHEvent, VHLogEvent, VHLogLevel, VHNetworkRequestEvent, VHNetworkResponseEvent, VHOptions, createVH } from '../index.js';
+export { NetworkDedupeEntry, VHAxiosConfigLike, VHAxiosErrorLike, VHAxiosLike, VHAxiosResponseLike, VHClient, VHEvent, VHFetchOptions, VHHeaders, VHInterceptConsoleOptions, VHLogEvent, VHLogLevel, VHNetworkEndInput, VHNetworkRequestEvent, VHNetworkRequestInput, VHNetworkResponseEvent, VHNetworkResponseInput, VHNetworkStartInput, VHOptions, VHQueryParams, VHTransportLike, createVH } from '../index.js';
