@@ -44,6 +44,9 @@ export type GitRebaseMode = "rebase" | "interactive" | "continue" | "abort";
 /** The supported native Git cherry-pick operations. */
 export type GitCherryPickMode = "pick" | "continue" | "abort";
 
+/** Remote configuration operations supported by the CLI. */
+export type GitRemoteOperation = "add" | "rename" | "remove" | "set-url";
+
 /** Diff options supported by the CLI. */
 export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
 
@@ -669,6 +672,35 @@ class GitCommandServices {
     const result = await exec("git", { args });
     if (result.success) result.stdout = `Copied "${file.path}" into the working tree.`;
     return result;
+  }
+
+  /** Lists configured remotes with optional fetch and push URLs. */
+  async gitRemoteList(verbose: boolean, capture = false): Promise<ExecResult | number> {
+    return this.runDisplayCommand(verbose ? ["remote", "-v"] : ["remote"], capture);
+  }
+
+  /** Reads remote names for the picker without querying a remote server. */
+  async listRemoteNames(): Promise<string[] | ExecResult> {
+    const result = await exec("git", { args: ["remote"] });
+    return result.success ? result.stdout.split("\n").filter(Boolean) : result;
+  }
+
+  /** Applies a local remote configuration change and omits URLs from the command label. */
+  async gitRemoteChange(operation: GitRemoteOperation, name: string, value?: string): Promise<ExecResult> {
+    const args = ["remote", operation, "--", name];
+    if (value !== undefined) args.push(value);
+    const result = await exec("git", { args });
+    const messages: Record<GitRemoteOperation, string> = {
+      add: `Added remote "${name}".`,
+      rename: `Renamed remote "${name}" to "${value}".`,
+      remove: `Removed remote "${name}".`,
+      "set-url": `Updated the URL for remote "${name}".`,
+    };
+    return {
+      ...result,
+      command: `git remote ${operation}`,
+      stdout: result.success ? messages[operation] : result.stdout,
+    };
   }
 
   // small helpers

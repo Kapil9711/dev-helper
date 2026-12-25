@@ -1,4 +1,4 @@
-import { Command, Option } from "commander";
+import { Argument, Command, Option } from "commander";
 import { gitCommandController } from "./git.controller.ts";
 
 class GitCommandRouter {
@@ -31,6 +31,7 @@ class GitCommandRouter {
     this.gitMerge();
     this.gitRebase();
     this.gitCherryPick();
+    this.gitRemote();
   }
   private gitInit() {
     this.git
@@ -236,6 +237,18 @@ class GitCommandRouter {
       .option("--abort", "Abort the current cherry-pick")
       .option("-j, --json", "Capture output for a cherry-pick or abort")
       .action(gitCommandController.gitCherryPick);
+  }
+
+  private gitRemote() {
+    this.git
+      .command("remote")
+      .description("List or manage Git remotes")
+      .addArgument(new Argument("[operation]", "Remote operation").choices(["add", "rename", "remove", "set-url"]))
+      .argument("[name]", "Remote name")
+      .argument("[value]", "New remote name or URL")
+      .option("-v, --verbose", "List remote names and fetch/push URLs")
+      .option("-j, --json", "Capture command output")
+      .action(gitCommandController.gitRemote);
   }
 
   // auto routes

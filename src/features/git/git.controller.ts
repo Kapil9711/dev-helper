@@ -4,7 +4,7 @@ import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { prepareBranchReplacement, replaceBranchHistory } from "./git-history.service.ts";
 import { resolvePickedFile } from "./git-file-pick.service.ts";
-import { gitCommandService, type GitCherryPickMode, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitCherryPickMode, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitRemoteOperation, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -78,6 +78,7 @@ class GitCommandController {
     this.gitMerge = this.gitMerge.bind(this);
     this.gitRebase = this.gitRebase.bind(this);
     this.gitCherryPick = this.gitCherryPick.bind(this);
+    this.gitRemote = this.gitRemote.bind(this);
   }
 
   /**
@@ -972,6 +973,85 @@ class GitCommandController {
       return;
     }
     await this.printGitDisplayResult(await gitCommandService.gitCherryPickFile(file, patch), options);
+  }
+
+  /** Lists remotes or prompts for the details of a local remote change. */
+  async gitRemote(
+    operation: GitRemoteOperation | undefined,
+    name: string | undefined,
+    value: string | undefined,
+    options: { verbose?: boolean; json?: boolean },
+  ): Promise<void> {
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    if (operation === undefined && interactive && !options.verbose) {
+      const selection = await prompt.select<GitRemoteOperation | "list">({
+        message: "Choose a remote operation",
+        options: [
+          { value: "list", label: "-v, --verbose", hint: "List fetch and push URLs" },
+          { value: "add", label: "Add a remote" },
+          { value: "rename", label: "Rename a remote" },
+          { value: "remove", label: "Remove a remote" },
+          { value: "set-url", label: "Change a remote URL" },
+        ],
+        initialValue: "list",
+      });
+      if (selection === "list") options = { ...options, verbose: true };
+      else operation = selection;
+    }
+
+    if (operation === undefined) {
+      const result = await gitCommandService.gitRemoteList(options.verbose ?? false, options.json);
+      await this.printGitDisplayResult(result, options);
+      return;
+    }
+
+    if (interactive && name === undefined) {
+      name = operation === "add" ? await this.promptRemoteValue("Remote name", "origin")
+        : await this.selectRemoteName();
+      if (name === undefined) return;
+      if (operation === "remove") {
+        await prompt.confirm({ message: `Remove remote "${name}" and its local tracking refs?`, initialValue: false });
+      }
+    }
+    if (interactive && name && value === undefined && operation !== "remove") {
+      value = operation === "rename" ? await this.promptRemoteValue("New remote name", "upstream")
+        : await this.promptRemoteValue("Remote URL", "https://example.com/project.git");
+    }
+
+    if (!name || (operation === "remove" ? value !== undefined : !value)) {
+      const operand = operation === "rename" ? " <new-name>" : operation === "remove" ? "" : " <url>";
+      console.error(`Usage: vh git remote ${operation} <name>${operand}`);
+      process.exitCode = 1;
+      return;
+    }
+
+    const result = await gitCommandService.gitRemoteChange(operation, name, value);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async selectRemoteName(): Promise<string | undefined> {
+    const names = await gitCommandService.listRemoteNames();
+    if (!Array.isArray(names)) {
+      await this.printGitDisplayResult(names, {});
+      return;
+    }
+    if (!names.length) {
+      await output.info("No remotes configured. Use vh git remote add <name> <url>.");
+      return;
+    }
+    return prompt.autocomplete({
+      message: "Select a remote",
+      placeholder: "Search remote names",
+      options: names.map((name) => ({ value: name, label: name })),
+    });
+  }
+
+  private async promptRemoteValue(message: string, placeholder: string): Promise<string> {
+    return (await prompt.input({
+      message,
+      placeholder,
+      validate: (value) => value?.trim() ? undefined : "Enter a value.",
+    })).trim();
   }
 
   // combined controllers

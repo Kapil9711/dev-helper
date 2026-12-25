@@ -206,5 +206,21 @@ If Git stops on a conflict, resolve and stage the files, then run
 Both actions are also in the menu. Continue uses Git's editor and requires
 running without `--json`.
 
+## Git remote
+
+Run `vh git remote` in a terminal to list remote URLs or add, rename, remove,
+or change a remote. Existing remotes are searchable, and removing one from
+the picker asks for confirmation.
+
+Pass an operation and arguments directly to skip the picker:
+
+```sh
+vh git remote -v
+vh git remote add origin https://example.com/project.git
+vh git remote rename origin upstream
+vh git remote set-url upstream https://example.com/new-project.git
+vh git remote remove upstream
+```
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.
