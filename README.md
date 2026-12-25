@@ -568,3 +568,28 @@ vh pm2 jlist
 ```
 
 VH forwards flags and app arguments as supplied and keeps PM2's output and exit code. For additional options, run `vh pm2 <command> --help` or check the [PM2 command reference](https://pm2.keymetrics.io/docs/usage/commands/). If PM2 is missing from your PATH, install it with `npm install -g pm2`.
+
+### Android Debug Bridge
+
+Use `vh adb <global options> <command> [arguments]` to run the ADB executable on your PATH. Bare `vh adb` opens a shortcut menu in a terminal. Press Esc to exit. Outside a terminal, bare `vh adb` prints native ADB help.
+
+| Task | Commands and options |
+| --- | --- |
+| Select a target | Put `-d`, `-e`, or `-s <serial>` before the command. `ANDROID_SERIAL` sets the default target. |
+| Server and devices | `start-server`, `kill-server`, `server-status`, `devices -l`, `connect`, `disconnect`, `pair`, `tcpip`, `usb`, `mdns`, `wait-for-*` |
+| Apps and files | `install`, `install-multiple`, `install-multi-package`, `uninstall`, `push`, `pull`, `sync` |
+| Ports and diagnostics | `forward`, `reverse`, `logcat`, `bugreport`, `get-state`, `get-serialno`, `get-devpath` |
+| Device maintenance | `reboot`, `sideload`, `root`, `unroot`, `remount`, `enable-verity`, `disable-verity`, `backup`, `restore` |
+| Remote commands | `shell` and `exec-out`, including Android tools such as `pm`, `am`, `dumpsys`, `cmd`, `settings`, `wm`, `input`, `screencap`, `screenrecord`, `getprop`, and `setprop` |
+
+```sh
+vh adb devices -l
+vh adb -s emulator-5554 install -r ./app.apk
+vh adb -d reverse tcp:8081 tcp:8081
+vh adb -e shell pm list packages -3
+vh adb -s emulator-5554 logcat -d -v threadtime
+vh adb exec-out screencap -p > screen.png
+vh adb pair 192.0.2.10:37123
+```
+
+VH preserves native arguments, environment variables, output bytes, and exit status. Use `ADB_TRACE`, `ADB_MDNS_AUTO_CONNECT`, and `ADB_USB_LEGACY` with versions that support them. Platform Tools 37.0.3 added `pair --qr` and the `system_dlkm`, `vendor_dlkm`, and `odm_dlkm` sync targets. Availability of other subcommands and maintenance operations depends on the installed Platform Tools and device. See the [ADB guide](https://developer.android.com/tools/adb) and [Platform Tools release notes](https://developer.android.com/tools/releases/platform-tools).

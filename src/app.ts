@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { registerAdbCommand, runAdbCommand } from "./features/adb/adb.route.ts";
 import { isExpoCompanion, registerEasCommand, runEasCommand } from "./features/eas/eas.route.ts";
 import { registerExpoCommand } from "./features/expo/expo.route.ts";
 import { registerGhCommand, runGhCommand } from "./features/gh/gh.route.ts";
@@ -34,6 +35,11 @@ export class App {
       process.exitCode = await runPm2Command(args);
       return;
     }
+    if (command === "adb") {
+      // Preserve ADB global flags, remote shell arguments, and native separators.
+      process.exitCode = await runAdbCommand(args);
+      return;
+    }
     this.program.parse();
   }
 
@@ -43,6 +49,7 @@ export class App {
     registerExpoCommand(this.program);
     registerEasCommand(this.program);
     registerPm2Command(this.program);
+    registerAdbCommand(this.program);
     logsCommandRouter.register(this.program);
   }
 }
