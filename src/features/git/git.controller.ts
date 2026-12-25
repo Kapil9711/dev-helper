@@ -2,6 +2,7 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
+import { prepareBranchReplacement, replaceBranchHistory } from "./git-history.service.ts";
 import { gitCommandService, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
@@ -9,6 +10,16 @@ export type CommandOptions = {
   force?: boolean;
   forceUnsafe: boolean;
   newBranch: boolean;
+};
+
+type GitMergeOptions = {
+  ff?: boolean;
+  squash?: boolean;
+  abort?: boolean;
+  allowUnrelatedHistories?: boolean;
+  replaceHistory?: boolean;
+  yes?: boolean;
+  json?: boolean;
 };
 
 type GitLogOptions = {
@@ -495,11 +506,12 @@ class GitCommandController {
     const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
 
     if (interactive && message === undefined &&
-        !options.all && !options.amend && !options.allowEmpty && !options.gpgSign) {
+        !options.all && !options.stageAll && !options.amend && !options.allowEmpty && !options.gpgSign) {
       const selection = await prompt.multiselect<keyof GitCommitFlags>({
         message: "Select Git commit options",
         options: [
           { value: "all", label: "-a, --all", hint: "Stage tracked changes" },
+          { value: "stageAll", label: "--stage-all", hint: "Stage all changes, including new files" },
           { value: "amend", label: "--amend", hint: "Replace the current commit" },
           { value: "allowEmpty", label: "--allow-empty", hint: "Allow no tree changes" },
           { value: "gpgSign", label: "-S", hint: "Sign the commit" },
@@ -519,7 +531,7 @@ class GitCommandController {
       });
       if (flags.amend && !message.trim()) message = undefined;
     }
-    if (message === undefined && !flags.amend) {
+    if ((message === undefined && !flags.amend) || (flags.stageAll && message !== undefined && !message.trim())) {
       console.error("A commit message is required. Use -m <message>.");
       process.exitCode = 1;
       return;
@@ -686,10 +698,18 @@ class GitCommandController {
   /** Integrates an explicit revision or prompts for a merge mode and branch. */
   async gitMerge(
     branch: string | undefined,
-    options: { ff?: boolean; squash?: boolean; abort?: boolean; json?: boolean },
+    options: GitMergeOptions,
   ): Promise<void> {
+    let replaceHistory = options.replaceHistory ?? false;
     const noFastForward = options.ff === false;
-    if ((options.abort && (branch !== undefined || options.squash || noFastForward)) ||
+    let allowUnrelatedHistories = options.allowUnrelatedHistories ?? false;
+    if ((options.yes && !replaceHistory) ||
+        (replaceHistory && (options.abort || options.squash || noFastForward || allowUnrelatedHistories))) {
+      console.error("Use --replace-history separately from merge flags. --yes confirms only branch replacement.");
+      process.exitCode = 1;
+      return;
+    }
+    if ((options.abort && (branch !== undefined || options.squash || noFastForward || allowUnrelatedHistories)) ||
         (options.squash && noFastForward)) {
       console.error("Use --abort on its own, or choose one of --no-ff and --squash.");
       process.exitCode = 1;
@@ -699,22 +719,27 @@ class GitCommandController {
     let mode: GitMergeMode = options.abort ? "abort" : options.squash ? "squash" : noFastForward ? "no-ff" : "merge";
     const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
     if (branch === undefined && interactive && mode !== "abort") {
-      if (mode === "merge") {
-        mode = await prompt.select<GitMergeMode>({
+      if (mode === "merge" && !allowUnrelatedHistories && !replaceHistory) {
+        const selection = await prompt.select<GitMergeMode | "unrelated" | "replace-history">({
           message: "Choose a merge operation",
           options: [
             { value: "merge", label: "Merge a branch", hint: "Fast-forward when possible" },
             { value: "no-ff", label: "--no-ff", hint: "Create a merge commit" },
             { value: "squash", label: "--squash", hint: "Stage combined changes without committing" },
             { value: "abort", label: "--abort", hint: "Abort the current merge" },
+            { value: "unrelated", label: "--allow-unrelated-histories", hint: "Combine histories with no common ancestor" },
+            { value: "replace-history", label: "Replace current branch with source", hint: "Save a backup of the current history" },
           ],
           initialValue: "merge",
         });
+        if (selection === "unrelated") allowUnrelatedHistories = true;
+        else if (selection === "replace-history") replaceHistory = true;
+        else mode = selection;
       }
       if (mode === "abort") {
         await prompt.confirm({ message: "Abort the current merge?", initialValue: false });
       } else {
-        branch = await this.selectMergeBranch(options);
+        branch = await this.selectMergeBranch(options, replaceHistory);
         if (branch === undefined) return;
       }
     }
@@ -724,10 +749,43 @@ class GitCommandController {
       process.exitCode = 1;
       return;
     }
-    await this.printGitDisplayResult(await gitCommandService.gitMerge(mode, branch, options.json), options);
+    if (replaceHistory && branch) {
+      await this.confirmBranchReplacement(branch, Boolean(interactive), options);
+      return;
+    }
+
+    const result = await gitCommandService.gitMerge(mode, branch, {
+      allowUnrelatedHistories,
+      capture: options.json,
+    });
+    await this.printGitDisplayResult(result, options);
   }
 
-  private async selectMergeBranch(options: { json?: boolean }): Promise<string | undefined> {
+  private async confirmBranchReplacement(
+    source: string,
+    interactive: boolean,
+    options: GitMergeOptions,
+  ): Promise<void> {
+    if (!interactive && !options.yes) {
+      console.error("Branch replacement requires confirmation. Use --yes when running without a prompt.");
+      process.exitCode = 1;
+      return;
+    }
+    const plan = await prepareBranchReplacement(source);
+    if ("success" in plan) {
+      await this.printGitDisplayResult(plan, options);
+      return;
+    }
+    if (!options.yes && plan.previousCommit !== plan.sourceCommit) {
+      await prompt.confirm({
+        message: `Replace "${plan.target}" with "${source}" (${plan.sourceCommit.slice(0, 12)}) and back up the old tip?`,
+        initialValue: false,
+      });
+    }
+    await this.printGitDisplayResult(await replaceBranchHistory(plan), options);
+  }
+
+  private async selectMergeBranch(options: { json?: boolean }, replaceHistory: boolean): Promise<string | undefined> {
     const branches = await gitCommandService.listBranchChoices(true);
     if (!Array.isArray(branches)) {
       await this.printGitDisplayResult(branches, options);
@@ -741,7 +799,7 @@ class GitCommandController {
     }
 
     return prompt.autocomplete({
-      message: "Select a branch to merge",
+      message: replaceHistory ? "Select the source branch" : "Select a branch to merge",
       placeholder: "Search branches",
       options: choices.map(({ ref, name, remote }) => ({
         value: ref,

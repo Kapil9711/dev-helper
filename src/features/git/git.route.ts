@@ -135,6 +135,7 @@ class GitCommandRouter {
       .argument("[message]", "Commit message")
       .option("-m, --message <text>", "Use the supplied commit message")
       .option("-a, --all", "Stage tracked modifications and deletions")
+      .option("--stage-all", "Stage all repository changes, including untracked files")
       .option("--amend", "Replace the current commit")
       .option("--allow-empty", "Allow a commit with no tree changes")
       .option("-S, --gpg-sign", "Sign the commit using Git's configured signer")
@@ -201,7 +202,10 @@ class GitCommandRouter {
       .argument("[branch]", "Branch or revision to merge")
       .option("--no-ff", "Create a merge commit even when a fast-forward is possible")
       .option("--squash", "Stage the combined changes without committing")
+      .option("--allow-unrelated-histories", "Merge branches with no common ancestor")
       .option("--abort", "Abort the current merge")
+      .option("--replace-history", "Replace the current branch with the source and save a backup")
+      .option("--yes", "Confirm an explicit --replace-history operation")
       .option("-j, --json")
       .action(gitCommandController.gitMerge);
   }

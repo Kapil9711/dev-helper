@@ -28,6 +28,7 @@ type GitBranchChoice = {
 /** Git commit switches supported by the CLI. */
 export type GitCommitFlags = {
   all?: boolean;
+  stageAll?: boolean;
   amend?: boolean;
   allowEmpty?: boolean;
   gpgSign?: boolean;
@@ -179,11 +180,12 @@ class GitCommandServices {
   /** Stages pathspecs with Git, streaming its prompt when patch mode is selected. */
   async stagePaths(
     paths: string[],
-    options: { patch?: boolean; update?: boolean; force?: boolean },
+    options: { patch?: boolean; update?: boolean; force?: boolean; all?: boolean },
     literal = false,
   ): Promise<ExecResult | number> {
     const args = literal ? ["--literal-pathspecs", "add"] : ["add"];
     if (options.patch) args.push("--patch");
+    if (options.all) args.push("--all");
     if (options.update) args.push("--update");
     if (options.force) args.push("--force");
     if (paths.length) args.push("--", ...paths);
@@ -276,7 +278,7 @@ class GitCommandServices {
   }
 
   /**
-   * Creates or amends a commit with native Git options.
+   * Creates or amends a commit, optionally staging the whole repository first.
    * Streams signer and hook output unless capture is requested.
    */
   async createCommit(
@@ -284,8 +286,13 @@ class GitCommandServices {
     flags: GitCommitFlags,
     capture = false,
   ): Promise<ExecResult | number> {
+    if (flags.stageAll) {
+      const staged = await this.stagePaths([], { all: true });
+      if (typeof staged === "number" || !staged.success) return staged;
+    }
+
     const args = ["commit"];
-    if (flags.all) args.push("--all");
+    if (flags.all && !flags.stageAll) args.push("--all");
     if (flags.amend) args.push("--amend");
     if (flags.allowEmpty) args.push("--allow-empty");
     if (flags.gpgSign) args.push("-S");
@@ -601,12 +608,16 @@ class GitCommandServices {
   async gitMerge(
     mode: GitMergeMode,
     branch: string | undefined,
-    capture = false,
+    { allowUnrelatedHistories = false, capture = false }: {
+      allowUnrelatedHistories?: boolean;
+      capture?: boolean;
+    } = {},
   ): Promise<ExecResult | number> {
     const args = ["merge"];
     if (mode === "abort") return this.runDisplayCommand([...args, "--abort"], capture);
 
     if (mode !== "merge") args.push(`--${mode}`);
+    if (allowUnrelatedHistories) args.push("--allow-unrelated-histories");
     if (capture) args.push("--no-edit");
     if (branch !== undefined) args.push("--", branch);
     return this.runDisplayCommand(args, capture);

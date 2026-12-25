@@ -95,7 +95,8 @@ prompt and requires running without `--json`.
 
 Run `vh git commit` in a terminal to choose commit options, then enter a
 message. Press Enter with none selected to commit the staged changes. Select
-`-a` to include tracked changes, `--amend` to replace the current commit,
+`-a` to include tracked changes, `--stage-all` to stage repository-wide changes
+including untracked files, or `--amend` to replace the current commit. Select
 `--allow-empty` to allow no tree changes, or `-S` to use Git's configured signer.
 When amending through the picker, confirm the replacement and leave the message
 blank to keep it.
@@ -104,7 +105,10 @@ You can pass options directly, for example `vh git commit -m "Update docs"`,
 `vh git commit -am "Update tracked files"`, or
 `vh git commit --allow-empty -S -m "Signed marker"`. Direct `--amend` keeps
 the current message unless you supply a replacement. Non-interactive runs
-require a message for new commits.
+require a message for new commits. For example,
+`vh git commit --stage-all -m "Save workspace changes"` runs `git add -A` before
+committing. Git still respects ignore rules, and a failed commit leaves the
+staged changes in the index.
 
 ## Git rm and mv
 
@@ -136,6 +140,16 @@ Use `vh git branch -d feature/login` for Git's merged-branch deletion check or
 Omit the branch in a terminal to search for it and confirm deletion.
 Non-interactive runs without flags list all branches.
 
+Use `vh git merge --allow-unrelated-histories <branch>` to combine branches
+with no common ancestor. Git keeps both histories and may stop for conflicts.
+
+Choose **Replace current branch with source** to move the current local
+branch to the selected source commit and update the working tree. VH creates
+a `vh-backup/` branch at the previous tip before the move. The command
+requires a clean tracked working tree and confirmation. You can run it as
+`vh git merge --replace-history <source>`. Use `--yes` to provide explicit
+confirmation without a prompt, such as in a script.
+
 ## Exiting interactive commands
 
 Choose **Exit** in a picker, or press **Esc** or **Ctrl+C** at any VH prompt.
@@ -145,8 +159,8 @@ confirmation, choose **No / Exit** to decline. Git's own patch prompt uses
 
 ## Git merge
 
-Run `vh git merge` to choose standard merge, `--no-ff`, `--squash`, or
-`--abort`. For a merge, search for the local or remote-tracking branch to
+Run `vh git merge` to choose standard merge, `--no-ff`, `--squash`,
+`--abort`, or `--allow-unrelated-histories`. For a merge, search for the local or remote-tracking branch to
 integrate into your current branch. The abort option asks for confirmation.
 
 Pass a branch or `--abort` directly to skip the menu, for example
