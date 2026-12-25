@@ -107,8 +107,13 @@ class GitCommandRouter {
   private gitCommit() {
     this.git
       .command("commit")
-      .description("Create commit")
-      .argument("[message]", "commit message")
+      .description("Record a snapshot in Git")
+      .argument("[message]", "Commit message")
+      .option("-m, --message <text>", "Use the supplied commit message")
+      .option("-a, --all", "Stage tracked modifications and deletions")
+      .option("--amend", "Replace the current commit")
+      .option("--allow-empty", "Allow a commit with no tree changes")
+      .option("-S, --gpg-sign", "Sign the commit using Git's configured signer")
       .option("-j, --json")
       .action(gitCommandController.gitCommit);
   }

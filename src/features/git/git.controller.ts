@@ -2,7 +2,7 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
-import { gitCommandService, type GitDiffFlag, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitCommitFlags, type GitDiffFlag, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -420,17 +420,49 @@ class GitCommandController {
     await this.printGitDisplayResult(result, {});
   }
 
+  /** Records a commit with direct flags or terminal selections. */
   async gitCommit(
-    message: string,
-    options: CommandOptions,
-    isFetch: boolean = false,
-  ) {
-    // validate message before commiting
-    if (!message) {
-      message = "auto commit";
+    positionalMessage: string | undefined,
+    options: GitCommitFlags & { message?: string; json?: boolean },
+  ): Promise<void> {
+    let message = options.message ?? positionalMessage;
+    let flags: GitCommitFlags = options;
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+
+    if (interactive && message === undefined &&
+        !options.all && !options.amend && !options.allowEmpty && !options.gpgSign) {
+      const selection = await prompt.multiselect<keyof GitCommitFlags>({
+        message: "Select Git commit options",
+        options: [
+          { value: "all", label: "-a, --all", hint: "Stage tracked changes" },
+          { value: "amend", label: "--amend", hint: "Replace the current commit" },
+          { value: "allowEmpty", label: "--allow-empty", hint: "Allow no tree changes" },
+          { value: "gpgSign", label: "-S", hint: "Sign the commit" },
+        ],
+        required: false,
+      });
+      flags = Object.fromEntries(selection.map((flag) => [flag, true]));
+      if (flags.amend && !await prompt.confirm({
+        message: "Replace the current commit?",
+        initialValue: false,
+      })) return;
     }
-    const result = await gitCommandService.gitCommit(message, isFetch);
-    await output.autoPrint(result, options);
+
+    if (message === undefined && interactive && !options.amend) {
+      message = await prompt.input({
+        message: flags.amend ? "Commit message (Enter to keep the current message)" : "Commit message",
+        validate: (value) => flags.amend || value?.trim() ? undefined : "Enter a commit message.",
+      });
+      if (flags.amend && !message.trim()) message = undefined;
+    }
+    if (message === undefined && !flags.amend) {
+      console.error("A commit message is required. Use -m <message>.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const result = await gitCommandService.createCommit(message, flags, options.json);
+    await this.printGitDisplayResult(result, options);
   }
 
   async gitPush(options: CommandOptions) {
@@ -469,7 +501,8 @@ class GitCommandController {
     // if add fail return early
     if (!result.success) return;
 
-    await this.gitCommit(message, options, false);
+    result = await gitCommandService.gitCommit(message || "auto commit");
+    await output.autoPrint(result, options);
   }
 
   async gitPushWithCommitAndAdd(message: string, options: CommandOptions) {

@@ -91,5 +91,20 @@ Pass paths or flags directly to skip the VH picker, for example
 `vh git add -u`, or `vh git add -f ignored.txt`. Patch mode opens Git's own
 prompt and requires running without `--json`.
 
+## Git commit
+
+Run `vh git commit` in a terminal to choose commit options, then enter a
+message. Press Enter with none selected to commit the staged changes. Select
+`-a` to include tracked changes, `--amend` to replace the current commit,
+`--allow-empty` to allow no tree changes, or `-S` to use Git's configured signer.
+When amending through the picker, confirm the replacement and leave the message
+blank to keep it.
+
+You can pass options directly, for example `vh git commit -m "Update docs"`,
+`vh git commit -am "Update tracked files"`, or
+`vh git commit --allow-empty -S -m "Signed marker"`. Direct `--amend` keeps
+the current message unless you supply a replacement. Non-interactive runs
+require a message for new commits.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

@@ -19,6 +19,14 @@ export type GitCommitSummary = {
   date: string;
 };
 
+/** Git commit switches supported by the CLI. */
+export type GitCommitFlags = {
+  all?: boolean;
+  amend?: boolean;
+  allowEmpty?: boolean;
+  gpgSign?: boolean;
+};
+
 /** Diff options supported by the CLI. */
 export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
 
@@ -252,13 +260,32 @@ class GitCommandServices {
     return result;
   }
 
+  /**
+   * Creates or amends a commit with native Git options.
+   * Streams signer and hook output unless capture is requested.
+   */
+  async createCommit(
+    message: string | undefined,
+    flags: GitCommitFlags,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["commit"];
+    if (flags.all) args.push("--all");
+    if (flags.amend) args.push("--amend");
+    if (flags.allowEmpty) args.push("--allow-empty");
+    if (flags.gpgSign) args.push("-S");
+    if (message !== undefined) args.push("-m", message);
+    else if (flags.amend) args.push("--no-edit");
+    return this.runDisplayCommand(args, capture);
+  }
+
   async gitCommit(
     message: string,
     isFetch: boolean = false,
   ): Promise<ExecResult> {
     const isGitRepo = await gitHelper.isRepository();
 
-    const command = `git commit -m '${message}'`;
+    const command = "git commit";
 
     let result = {
       stdout: "",
@@ -298,7 +325,7 @@ class GitCommandServices {
       return result;
     }
 
-    result = await exec(command);
+    result = await exec("git", { args: ["commit", "-m", message] });
 
     return result;
   }
