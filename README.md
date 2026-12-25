@@ -593,3 +593,30 @@ vh adb pair 192.0.2.10:37123
 ```
 
 VH preserves native arguments, environment variables, output bytes, and exit status. Use `ADB_TRACE`, `ADB_MDNS_AUTO_CONNECT`, and `ADB_USB_LEGACY` with versions that support them. Platform Tools 37.0.3 added `pair --qr` and the `system_dlkm`, `vendor_dlkm`, and `odm_dlkm` sync targets. Availability of other subcommands and maintenance operations depends on the installed Platform Tools and device. See the [ADB guide](https://developer.android.com/tools/adb) and [Platform Tools release notes](https://developer.android.com/tools/releases/platform-tools).
+
+### Apple Simulator
+
+Use `vh simctl <command> [arguments]` to run Xcode's `xcrun simctl`. Bare `vh simctl` opens a terminal menu for listing, booting, and shutting down simulators, streaming logs, or capturing a screenshot. Press Esc to exit. Outside a terminal, bare `vh simctl` prints native help.
+
+| Task | Commands |
+| --- | --- |
+| List and manage simulators | `list devices available`, `list runtimes`, `list devicetypes`, `list --json`, `boot`, `bootstatus`, `shutdown`, `create`, `clone`, `rename`, `erase`, `delete` |
+| Manage apps and containers | `install`, `uninstall`, `launch`, `terminate`, `get_app_container`, `appinfo` |
+| Logs and environment | `spawn <device> log stream`, `spawn <device> log show`, `logdump`, `diagnose`, `getenv`, `setenv` where available |
+| Media and pasteboard | `addmedia`, `pbcopy`, `pbpaste`. Use `get_app_container` to find app files on disk. |
+| Simulate conditions | `openurl`, `push`, `status_bar`, `ui`, `location`, `privacy` |
+| Screen capture | `io <device> screenshot`, `io <device> recordVideo` |
+
+```sh
+vh simctl list devices available --json
+vh simctl bootstatus "iPhone 17" -b
+vh simctl install booted "./build/My App.app"
+SIMCTL_CHILD_API_ENV=staging vh simctl launch --console booted com.example.app
+vh simctl spawn booted log stream --level=debug --predicate 'process == "MyApp"'
+printf 'Clipboard text' | vh simctl pbcopy booted
+vh simctl status_bar booted override --time "9:41" --batteryLevel 100
+vh simctl io booted screenshot --type=png screenshot.png
+vh simctl io booted recordVideo --codec=h264 demo.mov
+```
+
+VH forwards arguments, environment, and streams directly to Xcode. Commands, flags, location and privacy services vary by Xcode and runtime version. Check `vh simctl help <command>` for the installed version. See [Apple's Xcode command-line tool reference](https://developer.apple.com/documentation/xcode/xcode-command-line-tool-reference).

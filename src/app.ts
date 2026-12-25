@@ -6,6 +6,7 @@ import { registerGhCommand, runGhCommand } from "./features/gh/gh.route.ts";
 import { gitCommandRouter } from "./features/git/git.route.ts";
 import { logsCommandRouter } from "./features/logs/logs.route.ts";
 import { registerPm2Command, runPm2Command } from "./features/pm2/pm2.route.ts";
+import { registerSimctlCommand, runSimctlCommand } from "./features/simctl/simctl.route.ts";
 
 export class App {
   private program: Command;
@@ -40,6 +41,11 @@ export class App {
       process.exitCode = await runAdbCommand(args);
       return;
     }
+    if (command === "simctl") {
+      // Preserve Xcode flags, spawned process arguments, and native separators.
+      process.exitCode = await runSimctlCommand(args);
+      return;
+    }
     this.program.parse();
   }
 
@@ -50,6 +56,7 @@ export class App {
     registerEasCommand(this.program);
     registerPm2Command(this.program);
     registerAdbCommand(this.program);
+    registerSimctlCommand(this.program);
     logsCommandRouter.register(this.program);
   }
 }
