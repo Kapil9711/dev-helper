@@ -1,6 +1,7 @@
 /** Registers the Expo command group and project setup. */
 import { Option, type Command } from "commander";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
+import { registerExpoCompanions } from "../eas/eas.route.ts";
 import { registerExpoPrebuildCommand } from "./expo-prebuild.route.ts";
 import { registerExpoProjectCommands } from "./expo-project.route.ts";
 import { registerExpoRunCommands } from "./expo-run.route.ts";
@@ -25,6 +26,7 @@ export function registerExpoCommand(program: Command): void {
   registerExpoPrebuildCommand(expo);
   registerExpoRunCommands(expo);
   registerExpoProjectCommands(expo);
+  registerExpoCompanions(expo);
 }
 
 async function setupExpo(options: { runner?: ExpoRunner }): Promise<void> {

@@ -513,3 +513,33 @@ vh expo customize metro.config.js babel.config.js
 ```
 
 VH runs `install --check` with `CI=1` so Expo reports incompatible versions without offering to install fixes. Expo returns a nonzero status when incompatible versions are found.
+
+### Expo Application Services
+
+Use `vh eas <command>` or the equivalent `vh git eas <command>`. VH runs the installed EAS CLI from your current directory and forwards native options, terminal input, and exit status. Bare `vh eas` opens a shortcut menu in a terminal. Press Esc to exit. Use `vh eas <command> --help` for options supported by your installed version.
+
+| Task | Commands |
+| --- | --- |
+| Account | `login` / `account:login`, `logout` / `account:logout`, `whoami` / `account:view`, `account:usage [ACCOUNT_NAME]` |
+| Build | `build`, `build:list`, `build:view`, `build:cancel`, `build:delete`, `build:download`, `build:resign`, `build:inspect` |
+| Update | `update`, `channel:*`, `branch:*`, `update:roll-back-to-embedded` |
+| Submit | `submit` with a platform, profile, and artifact source such as `--latest`, `--id`, `--url`, or `--path` |
+| Project | `credentials`, `env:create`, `env:list`, `env:update`, `env:delete`, `env:pull`, `metadata:pull`, `metadata:push`, `init`, `build:configure`, `project:info` |
+
+```sh
+vh eas login --device
+vh git eas account:usage my-team --json
+vh eas build -p all -e preview --no-wait --json --non-interactive
+vh eas update --channel preview -m "QA update" --platform all --environment preview
+vh eas submit -p ios -e production --latest
+vh expo doctor
+vh expo modules typegen -o ./src/native.types.ts --check
+vh expo modules swift:check --symbol MyModule.greet --json
+```
+
+- Use `vh eas login --no-browser` or VH's `-b` shorthand for terminal login. Native EAS uses `-b` for browser login. SSO uses `-s` / `--sso`.
+- `vh eas configure` runs `build:configure`. `vh eas metadata:generate` runs `metadata:pull` to generate the local configuration from the app stores.
+- Set `EXPO_TOKEN` in your environment or CI secret configuration for headless EAS commands. EAS gives it precedence over a saved session. The existing `vh expo login`, `logout`, and `whoami` still invoke the Expo CLI.
+- `vh expo doctor` and `vh expo modules` use `npx expo-doctor` and `npx expo-modules`. They are also available as `vh eas doctor` and `vh eas modules`. For `typegen`, `-o` takes an output file path and `--scanner` takes a scanner executable path. The companion tool handles these options and `swift:check --fix`.
+
+See the [EAS CLI reference](https://docs.expo.dev/eas/cli/) and [Expo token authentication](https://docs.expo.dev/accounts/programmatic-access/).

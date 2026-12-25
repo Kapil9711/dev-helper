@@ -1,10 +1,12 @@
 import { Argument, Command, Option } from "commander";
+import { registerEasCommand } from "../eas/eas.route.ts";
 import { gitCommandController } from "./git.controller.ts";
 
 class GitCommandRouter {
   private git!: Command;
   register(program: Command) {
     this.git = program.command("git");
+    registerEasCommand(this.git);
     // acutal commands
     this.gitInit();
     this.gitClone();

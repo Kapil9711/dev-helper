@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { isExpoCompanion, registerEasCommand, runEasCommand } from "./features/eas/eas.route.ts";
 import { registerExpoCommand } from "./features/expo/expo.route.ts";
 import { registerGhCommand, runGhCommand } from "./features/gh/gh.route.ts";
 import { gitCommandRouter } from "./features/git/git.route.ts";
@@ -22,6 +23,12 @@ export class App {
       process.exitCode = await runGhCommand(args);
       return;
     }
+    if (command === "eas" || (command === "git" && args[0] === "eas")
+      || (command === "expo" && isExpoCompanion(args[0]))) {
+      // Preserve native flags and separators, including JSON and credential-related options.
+      process.exitCode = await runEasCommand(command === "git" ? args.slice(1) : args);
+      return;
+    }
     this.program.parse();
   }
 
@@ -29,6 +36,7 @@ export class App {
     gitCommandRouter.register(this.program);
     registerGhCommand(this.program);
     registerExpoCommand(this.program);
+    registerEasCommand(this.program);
     logsCommandRouter.register(this.program);
   }
 }
