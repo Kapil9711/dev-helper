@@ -30,6 +30,7 @@ class GitCommandRouter {
     this.gitSwitch();
     this.gitMerge();
     this.gitRebase();
+    this.gitCherryPick();
   }
   private gitInit() {
     this.git
@@ -222,6 +223,19 @@ class GitCommandRouter {
       .option("--abort", "Abort the current rebase")
       .option("-j, --json", "Capture output for standard rebase or abort")
       .action(gitCommandController.gitRebase);
+  }
+
+  private gitCherryPick() {
+    this.git
+      .command("cherry-pick")
+      .description("Apply a commit to the current branch")
+      .argument("[commit]", "Commit or revision to apply")
+      .option("--file <path>", "Copy a repository-relative file into the working tree")
+      .option("-p, --patch", "Select or edit which parts of a file to copy")
+      .option("--continue", "Continue a paused cherry-pick")
+      .option("--abort", "Abort the current cherry-pick")
+      .option("-j, --json", "Capture output for a cherry-pick or abort")
+      .action(gitCommandController.gitCherryPick);
   }
 
   // auto routes

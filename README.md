@@ -183,5 +183,28 @@ After resolving and staging conflicts, use `vh git rebase --continue`. Use
 `vh git rebase --abort` to abandon the active rebase. Interactive rebase and
 continue use Git's editor and require running without `--json`.
 
+## Git cherry-pick
+
+Run `vh git cherry-pick` and choose a local or remote-tracking source branch.
+The commit picker shows up to 50 recent commits from that branch with their
+subjects, authors, and timestamps. Enter a revision manually for older commits,
+or pass a commit directly with `vh git cherry-pick <commit>`.
+
+Choose **Copy a file from a commit** to copy the selected file snapshot.
+Choose **Pick parts of a file** to compare the selected snapshot with your
+working copy and apply only the hunks you choose. In Git's patch prompt,
+use `y` to apply, `n` to skip, `s` to split when available, or `e` to edit a
+hunk manually. Use `q` to stop applying further hunks.
+
+Use `vh git cherry-pick <commit> --file "src/tools.ts"` for the whole file, or
+add `--patch` to select parts of it. These modes leave changes unstaged.
+Whole-file copy protects local changes, and the patch picker shows the working
+copy changes that each accepted hunk would replace.
+
+If Git stops on a conflict, resolve and stage the files, then run
+`vh git cherry-pick --continue`. To cancel, use `vh git cherry-pick --abort`.
+Both actions are also in the menu. Continue uses Git's editor and requires
+running without `--json`.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

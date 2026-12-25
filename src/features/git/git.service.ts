@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { preparePickedFileRestore, type PickedFile } from "./git-file-pick.service.ts";
 import { gitHelper } from "../../shared/helpers/gitParsers/parser.controller.ts";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
@@ -39,6 +40,9 @@ export type GitMergeMode = "merge" | "no-ff" | "squash" | "abort";
 
 /** The supported native Git rebase operations. */
 export type GitRebaseMode = "rebase" | "interactive" | "continue" | "abort";
+
+/** The supported native Git cherry-pick operations. */
+export type GitCherryPickMode = "pick" | "continue" | "abort";
 
 /** Diff options supported by the CLI. */
 export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
@@ -88,12 +92,12 @@ class GitCommandServices {
     return this.runDisplayCommand(["log", ...args], capture);
   }
 
-  /** Returns up to 50 recent commits across local refs, or Git's error. */
-  async listRecentCommits(): Promise<GitCommitSummary[] | ExecResult> {
-    const result = await exec("git", {
-      args: ["log", "--all", "--max-count=50", "--format=%H%x00%h%x00%s%x00%an%x00%ai", "-z", "--"],
-      preserveStdout: true,
-    });
+  /** Returns up to 50 recent commits from one ref or from all local refs. */
+  async listRecentCommits(ref?: string): Promise<GitCommitSummary[] | ExecResult> {
+    const args = ["log", "--max-count=50", "--format=%H%x00%h%x00%s%x00%an%x00%ai", "-z"];
+    if (ref === undefined) args.push("--all");
+    else args.push("--end-of-options", ref);
+    const result = await exec("git", { args: [...args, "--"], preserveStdout: true });
     if (!result.success) return result;
 
     const fields = result.stdout.split("\0");
@@ -636,6 +640,35 @@ class GitCommandServices {
     if (mode !== "rebase") args.push(`--${mode}`);
     if (upstream !== undefined) args.push("--", upstream);
     return this.runDisplayCommand(args, capture);
+  }
+
+  /** Applies one commit or resumes or aborts a paused cherry-pick. */
+  async gitCherryPick(
+    mode: GitCherryPickMode,
+    revision: string | undefined,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["cherry-pick"];
+    if (mode !== "pick") {
+      return this.runDisplayCommand([...args, `--${mode}`], capture);
+    }
+
+    const commit = await exec("git", {
+      args: ["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`],
+    });
+    if (!commit.success) return commit;
+    return this.runDisplayCommand([...args, "--", commit.stdout], capture);
+  }
+
+  /** Copies a file or interactively applies selected hunks to the working tree. */
+  async gitCherryPickFile(file: PickedFile, patch: boolean): Promise<ExecResult | number> {
+    const args = await preparePickedFileRestore(file, patch);
+    if (!Array.isArray(args)) return args;
+    if (patch) return this.runDisplayCommand(args, false);
+
+    const result = await exec("git", { args });
+    if (result.success) result.stdout = `Copied "${file.path}" into the working tree.`;
+    return result;
   }
 
   // small helpers

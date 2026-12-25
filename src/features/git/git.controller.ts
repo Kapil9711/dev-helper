@@ -3,7 +3,8 @@ import chalk from "chalk";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { prepareBranchReplacement, replaceBranchHistory } from "./git-history.service.ts";
-import { gitCommandService, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitStatusFlag } from "./git.service.ts";
+import { resolvePickedFile } from "./git-file-pick.service.ts";
+import { gitCommandService, type GitCherryPickMode, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -76,6 +77,7 @@ class GitCommandController {
     this.gitSwitch = this.gitSwitch.bind(this);
     this.gitMerge = this.gitMerge.bind(this);
     this.gitRebase = this.gitRebase.bind(this);
+    this.gitCherryPick = this.gitCherryPick.bind(this);
   }
 
   /**
@@ -320,8 +322,8 @@ class GitCommandController {
     }
   }
 
-  private async selectRevision(message = "Select a commit or revision"): Promise<string | undefined> {
-    const commits = await gitCommandService.listRecentCommits();
+  private async selectRevision(message = "Select a commit or revision", ref?: string): Promise<string | undefined> {
+    const commits = await gitCommandService.listRecentCommits(ref);
     if (!Array.isArray(commits)) {
       await this.printGitDisplayResult(commits, {});
       return;
@@ -861,6 +863,115 @@ class GitCommandController {
       return;
     }
     await this.printGitDisplayResult(await gitCommandService.gitRebase(mode, upstream, options.json), options);
+  }
+
+  /** Selects a whole commit, file, patch, or cherry-pick recovery action. */
+  async gitCherryPick(
+    revision: string | undefined,
+    options: { continue?: boolean; abort?: boolean; json?: boolean; file?: string; patch?: boolean },
+  ): Promise<void> {
+    const copying = options.file !== undefined || options.patch;
+    if ((options.continue || options.abort) &&
+        (revision !== undefined || copying || (options.continue && options.abort))) {
+      console.error("Use --continue or --abort separately from a commit and each other.");
+      process.exitCode = 1;
+      return;
+    }
+    if (options.json && (options.continue || options.patch)) {
+      console.error("Run --continue and --patch without --json so Git can prompt or open its editor.");
+      process.exitCode = 1;
+      return;
+    }
+
+    let mode: GitCherryPickMode | "file" | "patch" = options.abort ? "abort" : options.continue ? "continue"
+      : options.patch ? "patch" : options.file !== undefined ? "file" : "pick";
+    const interactive = Boolean(!options.json && process.stdin.isTTY && process.stdout.isTTY);
+    if (!copying && mode === "pick" && revision === undefined && interactive) {
+      mode = await prompt.select<GitCherryPickMode | "file" | "patch">({
+        message: "Choose a cherry-pick operation",
+        options: [
+          { value: "pick", label: "Cherry-pick a commit" },
+          { value: "file", label: "Copy a file from a commit" },
+          { value: "patch", label: "Pick parts of a file", hint: "Select, split, or manually edit hunks" },
+          { value: "continue", label: "--continue", hint: "Resume a paused cherry-pick" },
+          { value: "abort", label: "--abort", hint: "Abort the current cherry-pick" },
+        ],
+        initialValue: "pick",
+      });
+      if (mode === "abort") {
+        await prompt.confirm({ message: "Abort the current cherry-pick?", initialValue: false });
+      }
+    }
+
+    if (mode === "abort" || mode === "continue") {
+      await this.printGitDisplayResult(await gitCommandService.gitCherryPick(mode, undefined, options.json), options);
+      return;
+    }
+
+    if (!revision) {
+      if (!interactive) {
+        console.error("Specify a commit. Usage: vh git cherry-pick <commit>");
+        process.exitCode = 1;
+        return;
+      }
+      revision = await this.selectCherryPickRevision();
+      if (revision === undefined) return;
+    }
+
+    if (mode === "file" || mode === "patch") {
+      await this.copyFromRevision(revision, mode === "patch", interactive, options);
+      return;
+    }
+    await this.printGitDisplayResult(await gitCommandService.gitCherryPick(mode, revision, options.json), options);
+  }
+
+  private async selectCherryPickRevision(): Promise<string | undefined> {
+    const branches = await gitCommandService.listBranchChoices(true);
+    if (!Array.isArray(branches)) {
+      await this.printGitDisplayResult(branches, {});
+      return;
+    }
+
+    const current = branches.find((branch) => branch.current);
+    const ref = await prompt.autocomplete({
+      message: "Select the source branch",
+      placeholder: "Search local and remote-tracking branches",
+      options: [
+        { value: "HEAD", label: current?.name ?? "HEAD", hint: "Current checkout" },
+        ...branches.filter(({ current: checkedOut }) => !checkedOut).map(({ ref, name, remote }) => ({
+          value: ref,
+          label: name,
+          hint: remote ? "Remote-tracking" : "Local",
+        })),
+      ],
+    });
+    const name = ref === "HEAD" ? (current?.name ?? "HEAD") : (branches.find((branch) => branch.ref === ref)?.name ?? ref);
+    return this.selectRevision(`Select a source commit from ${name}`, ref);
+  }
+
+  private async copyFromRevision(
+    revision: string,
+    patch: boolean,
+    interactive: boolean,
+    options: { file?: string; json?: boolean },
+  ): Promise<void> {
+    let path = options.file;
+    if (path === undefined) {
+      if (!interactive) {
+        console.error("Specify a repository-relative path with --file.");
+        process.exitCode = 1;
+        return;
+      }
+      path = await this.selectGitFile(revision);
+      if (path === undefined) return;
+    }
+
+    const file = await resolvePickedFile(revision, path);
+    if ("success" in file) {
+      await this.printGitDisplayResult(file, options);
+      return;
+    }
+    await this.printGitDisplayResult(await gitCommandService.gitCherryPickFile(file, patch), options);
   }
 
   // combined controllers

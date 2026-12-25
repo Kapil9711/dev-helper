@@ -67,6 +67,7 @@ class Prompt {
         ...options,
         options: [exitOption, ...options.options],
         initialValue: options.initialValue ?? options.options.find(({ disabled }) => !disabled)?.value,
+        validate: (value) => value === undefined ? "Select a matching option or press Esc to exit." : undefined,
       });
       this.handleCancel(value);
       return value as T;
