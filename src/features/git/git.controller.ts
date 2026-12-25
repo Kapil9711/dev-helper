@@ -71,6 +71,7 @@ class GitCommandController {
     this.gitRm = this.gitRm.bind(this);
     this.gitMv = this.gitMv.bind(this);
     this.gitCommit = this.gitCommit.bind(this);
+    this.gitFinal = this.gitFinal.bind(this);
     this.gitPush = this.gitPush.bind(this);
     this.gitPull = this.gitPull.bind(this);
     this.gitCommitWithAdd = this.gitCommitWithAdd.bind(this);
@@ -623,6 +624,129 @@ class GitCommandController {
 
     const result = await gitCommandService.createCommit(message, flags, options.json);
     await this.printGitDisplayResult(result, options);
+  }
+
+  /** Stages, commits, pulls, and pushes in order, stopping when any step fails. */
+  async gitFinal(): Promise<void> {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      console.error("Run vh git final in a terminal to enter a message and select a pull branch.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const current = await gitCommandService.gitFinalBranch();
+    if (!current.success) {
+      await this.printGitDisplayResult(current, {});
+      return;
+    }
+    const remotes = await gitCommandService.listRemoteNames();
+    if (!Array.isArray(remotes)) {
+      await this.printGitDisplayResult(remotes, {});
+      return;
+    }
+    if (!remotes.length) {
+      console.error("Configure a remote before running vh git final.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const staged = await gitCommandService.stagePaths([], { all: true });
+    if (!await this.checkFinalStep(staged)) return;
+    if (typeof staged !== "number" && staged.stderr) console.error(staged.stderr);
+    const stagedPaths = await gitCommandService.listRestorePaths(true);
+    if (!Array.isArray(stagedPaths)) {
+      await this.printGitDisplayResult(stagedPaths, {});
+      return;
+    }
+    if (stagedPaths.length) {
+      const message = await prompt.input({
+        message: "Commit message",
+        placeholder: "auto-comit",
+        defaultValue: "auto-comit",
+      });
+      if (!await this.checkFinalBranch(current.stdout)) return;
+      console.log("Committing staged changes");
+      if (!await this.checkFinalStep(await gitCommandService.createCommit(message.trim() || "auto-comit", {}))) return;
+    } else {
+      console.log("No changes to commit");
+    }
+
+    await this.finalPullAndPush(current.stdout, remotes);
+  }
+
+  private async finalPullAndPush(currentName: string, remotes: string[]): Promise<void> {
+    const branches = await gitCommandService.listBranchChoices(true);
+    if (!Array.isArray(branches)) {
+      await this.printGitDisplayResult(branches, {});
+      return;
+    }
+    const current = branches.find(({ current, name }) => current && name === currentName);
+    if (!current) {
+      console.error(`Could not find an active branch with commits named "${currentName}".`);
+      process.exitCode = 1;
+      return;
+    }
+
+    const ref = await prompt.autocomplete({
+      message: "Select a branch to pull from",
+      placeholder: "Search local and remote-tracking branches",
+      initialValue: current.ref,
+      options: branches.map(({ ref, name, current, remote, upstream }) => ({
+        value: ref,
+        label: name,
+        hint: current ? "Current branch" : remote ? "Remote-tracking" : upstream || "Local",
+      })),
+    });
+    const source = branches.find((branch) => branch.ref === ref);
+    if (!source || !await this.checkFinalBranch(currentName)) return;
+
+    const defaultRemote = remotes.find((remote) => remote === current.upstreamRemote)
+      ?? remotes.find((remote) => remote === "origin")
+      ?? remotes[0];
+    const trackedRemote = source.remote
+      ? remotes.filter((remote) => ref.startsWith(`refs/remotes/${remote}/`))
+        .reduce<string | undefined>((best, candidate) => !best || candidate.length > best.length ? candidate : best, undefined)
+      : undefined;
+    if (source.remote && !trackedRemote) {
+      console.error(`No configured remote matches "${source.name}".`);
+      process.exitCode = 1;
+      return;
+    }
+
+    const pullRemote = trackedRemote ?? (source.upstreamRemote || defaultRemote);
+    const pullBranch = trackedRemote ? ref.slice(`refs/remotes/${trackedRemote}/`.length)
+      : (source.upstreamBranch || source.name);
+    console.log(`Pulling ${source.name} from ${pullRemote}`);
+    if (!await this.checkFinalStep(await gitCommandService.gitPullWithOptions(pullRemote, pullBranch, {}))) return;
+    if (!await this.checkFinalBranch(currentName)) return;
+
+    const pushRemote = remotes.find((remote) => remote === current.pushRemote) ?? defaultRemote;
+    const pushTrackingPrefix = `refs/remotes/${pushRemote}/`;
+    const pushTrackingRef = current.pushTrackingRef.startsWith(pushTrackingPrefix)
+      ? `refs/heads/${current.pushTrackingRef.slice(pushTrackingPrefix.length)}` : "";
+    const pushRef = current.pushRef || pushTrackingRef || current.ref;
+    const setUpstream = !current.upstreamRemote || current.upstreamRemote === ".";
+    console.log(`Pushing ${currentName} to ${pushRemote}`);
+    const result = await gitCommandService.gitPushWithOptions(
+      pushRemote, [`${current.ref}:${pushRef}`], { setUpstream },
+    );
+    await this.printGitDisplayResult(result, {});
+  }
+
+  private async checkFinalBranch(expected: string): Promise<boolean> {
+    const branch = await gitCommandService.gitFinalBranch();
+    if (!await this.checkFinalStep(branch)) return false;
+    if (branch.stdout === expected) return true;
+
+    console.error(`The current branch changed from "${expected}". Run vh git final again.`);
+    process.exitCode = 1;
+    return false;
+  }
+
+  private async checkFinalStep(result: Awaited<ReturnType<typeof gitCommandService.createCommit>>): Promise<boolean> {
+    if (typeof result === "number" ? result === 0 : result.success) return true;
+    await this.printGitDisplayResult(result, {});
+    return false;
   }
 
   /** Pushes explicit refs or asks for a push operation and its destination. */

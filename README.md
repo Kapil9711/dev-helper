@@ -330,5 +330,17 @@ remote and push all tags. Use `vh git tag -a v1.0.0 -m "Release v1.0.0"` to
 tag the current commit, or add a revision after the name to tag that commit.
 Publish local tags with `vh git push origin --tags`.
 
+## Git final
+
+Run `vh git final` in a terminal to stage all repository changes, including
+untracked files that Git does not ignore. Enter a commit message or press
+Enter for `auto-comit`. With no staged changes, the workflow skips the commit.
+
+The pull picker lists local and remote-tracking branches and preselects the
+current branch. After the selected pull succeeds, VH pushes the current branch
+using its configured push destination. If the branch has no remote upstream,
+VH sets one on the configured push remote, `origin`, or the first remote. A failed step stops the
+workflow. If you exit after staging or committing, those changes remain.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

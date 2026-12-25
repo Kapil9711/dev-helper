@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { preparePickedFileRestore, type PickedFile } from "./git-file-pick.service.ts";
 import { gitHelper } from "../../shared/helpers/gitParsers/parser.controller.ts";
 import { output } from "../../shared/helpers/output/index.ts";
@@ -30,6 +32,11 @@ type GitBranchChoice = {
   name: string;
   ref: string;
   upstream: string;
+  upstreamRemote: string;
+  upstreamBranch: string;
+  pushRemote: string;
+  pushRef: string;
+  pushTrackingRef: string;
   current: boolean;
   remote: boolean;
 };
@@ -422,6 +429,23 @@ class GitCommandServices {
     return result;
   }
 
+  /** Checks that the workflow is on a branch with no unfinished Git operation. */
+  async gitFinalBranch(): Promise<ExecResult> {
+    const directory = await exec("git", { args: ["rev-parse", "--absolute-git-dir"], preserveStdout: true });
+    if (!directory.success) return directory;
+
+    const gitDir = directory.stdout.replace(/\n$/, "");
+    const active = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]
+      .some((entry) => existsSync(join(gitDir, entry)));
+    if (active) {
+      return { ...directory, success: false, stderr: "Finish or abort the current Git operation before running vh git final." };
+    }
+
+    const branch = await exec("git", { args: ["branch", "--show-current"] });
+    if (!branch.success || branch.stdout) return branch;
+    return { ...branch, success: false, stderr: "Check out a local branch before running vh git final." };
+  }
+
   /** Pulls a branch using the selected integration strategy and Git's progress output. */
   async gitPullWithOptions(
     remote: string | undefined,
@@ -672,18 +696,26 @@ class GitCommandServices {
     const refs = ["refs/heads/"];
     if (includeRemotes) refs.push("refs/remotes/");
     const result = await exec("git", {
-      args: ["for-each-ref", "--format=%(HEAD)%09%(refname)%09%(upstream)%09%(symref)", ...refs],
+      args: [
+        "for-each-ref",
+        "--format=%(HEAD)%09%(refname)%09%(upstream)%09%(symref)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(push:remotename)%09%(push:remoteref)%09%(push)",
+        ...refs,
+      ],
       preserveStdout: true,
     });
     if (!result.success) return result;
 
     const branches: GitBranchChoice[] = [];
     for (const line of result.stdout.split("\n").filter(Boolean)) {
-      const [head, ref, upstream, symbolicTarget] = line.split("\t");
+      const [head, ref, upstream, symbolicTarget, upstreamRemote, upstreamBranch, pushRemote, pushRef, pushTrackingRef] =
+        line.split("\t");
       if (symbolicTarget) continue;
       const remote = ref.startsWith("refs/remotes/");
       const name = ref.slice(remote ? "refs/remotes/".length : "refs/heads/".length);
-      branches.push({ name, ref, upstream, current: head === "*", remote });
+      branches.push({
+        name, ref, upstream, upstreamRemote, upstreamBranch, pushRemote, pushRef, pushTrackingRef,
+        current: head === "*", remote,
+      });
     }
     return branches;
   }

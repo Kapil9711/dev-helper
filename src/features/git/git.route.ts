@@ -17,6 +17,7 @@ class GitCommandRouter {
     this.gitRm();
     this.gitMv();
     this.gitCommit();
+    this.gitFinal();
     this.gitPush();
     this.gitPull();
 
@@ -165,6 +166,13 @@ class GitCommandRouter {
       .option("-S, --gpg-sign", "Sign the commit using Git's configured signer")
       .option("-j, --json")
       .action(gitCommandController.gitCommit);
+  }
+
+  private gitFinal() {
+    this.git
+      .command("final")
+      .description("Stage, commit, pull from a selected branch, and push")
+      .action(gitCommandController.gitFinal);
   }
 
   private gitPush() {
