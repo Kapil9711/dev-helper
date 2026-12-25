@@ -620,3 +620,18 @@ vh simctl io booted recordVideo --codec=h264 demo.mov
 ```
 
 VH forwards arguments, environment, and streams directly to Xcode. Commands, flags, location and privacy services vary by Xcode and runtime version. Check `vh simctl help <command>` for the installed version. See [Apple's Xcode command-line tool reference](https://developer.apple.com/documentation/xcode/xcode-command-line-tool-reference).
+
+### Android Emulator
+
+Use `vh emulator [options]` to run the native Android SDK Emulator. VH looks on PATH, then under `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and the default SDK location. Run bare `vh emulator` in a terminal to list saved AVDs, choose one to start, or open native help. Press Esc to exit. Outside a terminal, the bare command lists saved AVDs.
+
+```sh
+vh emulator -list-avds
+vh emulator -avd Pixel_9_Pro_Fold
+vh emulator @Pixel_9_Pro_Fold -no-window -no-snapshot
+vh emulator -avd Pixel_9_Pro_Fold -no-snapshot-load -gpu auto
+vh emulator -version
+vh emulator -help-all
+```
+
+VH forwards native options for snapshots, graphics, networking, ports, audio, and headless launches. See the [Android Emulator command-line reference](https://developer.android.com/studio/run/emulator-commandline) for options supported by your installed version. Use `vh adb devices -l` to list running emulators and `vh adb -s emulator-5554 emu kill` to stop the emulator with that serial.

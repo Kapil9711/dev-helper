@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { registerAdbCommand, runAdbCommand } from "./features/adb/adb.route.ts";
 import { isExpoCompanion, registerEasCommand, runEasCommand } from "./features/eas/eas.route.ts";
+import { registerEmulatorCommand, runEmulatorCommand } from "./features/emulator/emulator.route.ts";
 import { registerExpoCommand } from "./features/expo/expo.route.ts";
 import { registerGhCommand, runGhCommand } from "./features/gh/gh.route.ts";
 import { gitCommandRouter } from "./features/git/git.route.ts";
@@ -46,6 +47,10 @@ export class App {
       process.exitCode = await runSimctlCommand(args);
       return;
     }
+    if (command === "emulator") {
+      process.exitCode = await runEmulatorCommand(args);
+      return;
+    }
     this.program.parse();
   }
 
@@ -56,6 +61,7 @@ export class App {
     registerEasCommand(this.program);
     registerPm2Command(this.program);
     registerAdbCommand(this.program);
+    registerEmulatorCommand(this.program);
     registerSimctlCommand(this.program);
     logsCommandRouter.register(this.program);
   }
