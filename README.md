@@ -543,3 +543,28 @@ vh expo modules swift:check --symbol MyModule.greet --json
 - `vh expo doctor` and `vh expo modules` use `npx expo-doctor` and `npx expo-modules`. They are also available as `vh eas doctor` and `vh eas modules`. For `typegen`, `-o` takes an output file path and `--scanner` takes a scanner executable path. The companion tool handles these options and `swift:check --fix`.
 
 See the [EAS CLI reference](https://docs.expo.dev/eas/cli/) and [Expo token authentication](https://docs.expo.dev/accounts/programmatic-access/).
+
+### PM2 process management
+
+Use `vh pm2` to open a shortcut menu or `vh pm2 <command> [options]` to run the installed PM2 CLI directly. Bare `vh pm2 start` prompts for a script or ecosystem config and offers common start flags. Bare process-control shortcuts prompt for a process name or ID. Press Esc to exit a VH prompt. Outside a terminal, bare `vh pm2` shows native help.
+
+| Task | Commands |
+| --- | --- |
+| Start and control | `start`, `stop`, `restart`, `reload`, `gracefulReload`, `delete` / `del`, `scale`, `reset`, `sendSignal`, `send`, `attach` |
+| Inspect and monitor | `list` / `ls` / `ps` / `status` / `l`, `describe` / `desc` / `show` / `info`, `env`, `pid`, `id`, `jlist`, `prettylist`, `inspect`, `report`, `logs`, `flush`, `reloadLogs`, `monit`, `dashboard` / `dash`, `web` |
+| Persist and maintain | `save` / `dump`, `resurrect`, `startup`, `unstartup`, `ecosystem` / `init`, `ping`, `update` / `updatePM2`, `deepUpdate`, `kill`, `profile:cpu`, `profile:mem` |
+| Modules and config | `install` / `module:install`, `uninstall`, `module:update`, `set`, `get`, `unset`, `conf`, `logrotate` |
+| PM2 Plus and deploy | `plus` / `register`, `login`, `logout`, `link`, `unlink`, `monitor`, `unmonitor`, `open`, `deploy`, `trigger` |
+
+```sh
+vh pm2 start app.js --name api --instances max --max-memory-restart 200M
+vh pm2 start ecosystem.config.js --env production --only api
+vh pm2 start app.js --name api -- --port 3000
+vh pm2 start app.js --container --node-version 22
+vh pm2 restart api --update-env
+vh pm2 list --sort name:desc -m
+vh pm2 logs api --lines 100
+vh pm2 jlist
+```
+
+VH forwards flags and app arguments as supplied and keeps PM2's output and exit code. For additional options, run `vh pm2 <command> --help` or check the [PM2 command reference](https://pm2.keymetrics.io/docs/usage/commands/). If PM2 is missing from your PATH, install it with `npm install -g pm2`.

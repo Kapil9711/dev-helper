@@ -4,6 +4,7 @@ import { registerExpoCommand } from "./features/expo/expo.route.ts";
 import { registerGhCommand, runGhCommand } from "./features/gh/gh.route.ts";
 import { gitCommandRouter } from "./features/git/git.route.ts";
 import { logsCommandRouter } from "./features/logs/logs.route.ts";
+import { registerPm2Command, runPm2Command } from "./features/pm2/pm2.route.ts";
 
 export class App {
   private program: Command;
@@ -29,6 +30,10 @@ export class App {
       process.exitCode = await runEasCommand(command === "git" ? args.slice(1) : args);
       return;
     }
+    if (command === "pm2") {
+      process.exitCode = await runPm2Command(args);
+      return;
+    }
     this.program.parse();
   }
 
@@ -37,6 +42,7 @@ export class App {
     registerGhCommand(this.program);
     registerExpoCommand(this.program);
     registerEasCommand(this.program);
+    registerPm2Command(this.program);
     logsCommandRouter.register(this.program);
   }
 }
