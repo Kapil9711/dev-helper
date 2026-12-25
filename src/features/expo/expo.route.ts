@@ -1,12 +1,13 @@
 /** Registers the Expo command group and project setup. */
 import { Option, type Command } from "commander";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
+import { registerExpoPrebuildCommand } from "./expo-prebuild.route.ts";
 import { registerExpoStartCommand, startExpo } from "./expo-start.route.ts";
 import { findExpoProject, readExpoRunner, saveExpoRunner, type ExpoRunner } from "./expo.service.ts";
 
 const runnerCommands = { npx: "npx expo run", yarn: "yarn expo run" };
 
-/** Adds Expo setup and start commands to the VH command tree. */
+/** Adds Expo commands to the VH command tree. */
 export function registerExpoCommand(program: Command): void {
   const expo = program
     .command("expo")
@@ -19,6 +20,7 @@ export function registerExpoCommand(program: Command): void {
     .addOption(new Option("--runner <runner>", "Save a runner without prompting").choices(["npx", "yarn"]))
     .action(setupExpo);
   registerExpoStartCommand(expo);
+  registerExpoPrebuildCommand(expo);
 }
 
 async function setupExpo(options: { runner?: ExpoRunner }): Promise<void> {

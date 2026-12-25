@@ -49,6 +49,20 @@ export async function findExpoProject(startDirectory: string): Promise<{ root: s
   }
 }
 
+/** Returns the names of dependencies already declared in the project's manifest. */
+export async function listExpoDependencies(root: string): Promise<string[]> {
+  const path = join(root, "package.json");
+  const manifest = parseObject(await readFile(path, "utf8"), path);
+  const names = new Set<string>();
+  for (const key of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+    const dependencies = manifest[key];
+    if (typeof dependencies === "object" && dependencies !== null && !Array.isArray(dependencies)) {
+      for (const name of Object.keys(dependencies)) names.add(name);
+    }
+  }
+  return Array.from(names);
+}
+
 async function readExpoSettings(root: string): Promise<ExpoSettings> {
   const directory = join(root, ".vh");
   const path = join(directory, "expo.json");

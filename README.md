@@ -443,5 +443,24 @@ You can also use `--ios` to open iOS or `--https` for Expo's deprecated,
 web-only HTTPS option. For flag behavior and compatibility, see the
 [Expo CLI reference](https://docs.expo.dev/more/expo-cli/#develop).
 
+## Expo prebuild
+
+Run `vh expo prebuild` to choose native generation options. VH uses the saved
+Expo runner and runs from the project root. In scripts, pass the flags directly:
+
+```sh
+vh expo prebuild --platform ios --no-install
+vh expo prebuild -p android --skip-dependency-update react-native,react
+vh expo prebuild --template "./templates/native app.tgz" --npm
+vh expo prebuild --clean --yes
+```
+
+Select `--clean` to delete and regenerate the selected native folders. VH
+asks for confirmation unless you explicitly pass `--yes`. Leave the package
+list blank when selecting `--skip-dependency-update` to protect all versions
+already declared in the project. The bare flag does the same in scripts.
+`--npm` selects npm for dependency installation. See the
+[Expo prebuild documentation](https://docs.expo.dev/workflow/continuous-native-generation/).
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.
