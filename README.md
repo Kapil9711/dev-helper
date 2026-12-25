@@ -424,5 +424,24 @@ default to npx unless their manifest declares Yarn as the package manager.
 For non-interactive setup, use `vh expo setup --runner npx` or
 `vh expo setup --runner yarn`.
 
+## Expo start
+
+Run `vh expo` or `vh expo start` in a terminal to choose Metro options.
+VH launches Expo from the project root using the runner saved by setup, or
+the package manager default for an unconfigured project. Expo keeps control
+of its interactive terminal UI.
+
+Pass flags directly to skip the picker. For example:
+
+```sh
+vh expo start --dev-client --clear --port 8082
+vh expo start --go --host lan --android
+vh expo start --offline --host localhost --minify --max-workers 2 --web
+```
+
+You can also use `--ios` to open iOS or `--https` for Expo's deprecated,
+web-only HTTPS option. For flag behavior and compatibility, see the
+[Expo CLI reference](https://docs.expo.dev/more/expo-cli/#develop).
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

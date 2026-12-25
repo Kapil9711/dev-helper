@@ -1,4 +1,6 @@
-/** Locates a project and stores its Expo runner preference. */
+/** Resolves project settings and runs Expo with the selected package command. */
+import { spawn } from "node:child_process";
+import { constants } from "node:os";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -42,7 +44,7 @@ export async function findExpoProject(startDirectory: string): Promise<{ root: s
     }
 
     const parent = dirname(root);
-    if (parent === root) throw new Error("No package.json found. Run vh expo setup in your project.");
+    if (parent === root) throw new Error("No package.json found. Run this command from your Expo project.");
     root = parent;
   }
 }
@@ -98,4 +100,20 @@ export async function saveExpoRunner(root: string, runner: ExpoRunner): Promise<
     });
   }
   return path;
+}
+
+
+/** Runs Expo in the package root with the caller's terminal and returns its exit status. */
+export function runProjectExpo(root: string, runner: ExpoRunner, args: string[]): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn(runner, ["expo", ...args], { cwd: root, stdio: "inherit" });
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      const missing = error.code === "ENOENT";
+      console.error(missing ? `Could not find ${runner} on PATH. Choose an installed runner with vh expo setup.` : error.message);
+      resolve(missing ? 127 : 126);
+    });
+    child.once("close", (code, signal) => {
+      resolve(code ?? (signal ? 128 + constants.signals[signal] : 1));
+    });
+  });
 }
