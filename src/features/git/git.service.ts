@@ -55,6 +55,25 @@ export type GitCherryPickMode = "pick" | "continue" | "abort";
 /** Remote configuration operations supported by the CLI. */
 export type GitRemoteOperation = "add" | "rename" | "remove" | "set-url";
 
+/** Native fetch options supported by the CLI. */
+export type GitFetchOptions = {
+  all?: boolean;
+  prune?: boolean;
+  tags?: boolean;
+};
+
+/** Native pull integration options supported by the CLI. */
+export type GitPullOptions = { rebase?: boolean; ffOnly?: boolean };
+
+/** Native push options supported by the CLI. */
+export type GitPushOptions = {
+  setUpstream?: boolean;
+  tags?: boolean;
+  forceWithLease?: boolean;
+  forceUnsafe?: boolean;
+  delete?: boolean;
+};
+
 /** Diff options supported by the CLI. */
 export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
 
@@ -193,8 +212,12 @@ class GitCommandServices {
     return this.runDisplayCommand(args, capture);
   }
 
-  private async runDisplayCommand(args: string[], capture: boolean): Promise<ExecResult | number> {
-    if (capture) return exec("git", { args, preserveStdout: true });
+  private async runDisplayCommand(
+    args: string[],
+    capture: boolean,
+    timeout?: number,
+  ): Promise<ExecResult | number> {
+    if (capture) return exec("git", { args, preserveStdout: true, timeout });
 
     return new Promise((resolve) => {
       const git = spawn("git", args, { stdio: "inherit" });
@@ -390,25 +413,55 @@ class GitCommandServices {
     return result;
   }
 
+  /** Pulls a branch using the selected integration strategy and Git's progress output. */
+  async gitPullWithOptions(
+    remote: string | undefined,
+    branch: string | undefined,
+    options: GitPullOptions,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["pull"];
+    if (options.rebase) args.push("--rebase");
+    if (options.ffOnly) args.push("--ff-only");
+    if (remote !== undefined) args.push("--", remote);
+    if (branch !== undefined) args.push(branch);
+
+    const result = await this.runDisplayCommand(args, capture, 0);
+    return typeof result === "number" ? result : { ...result, command: "git pull" };
+  }
+
+  /** Pushes the requested refs with native Git options and reports Git's status. */
+  async gitPushWithOptions(
+    remote: string | undefined,
+    refs: string[],
+    options: GitPushOptions,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["push"];
+    if (options.setUpstream) args.push("--set-upstream");
+    if (options.tags) args.push("--tags");
+    if (options.forceWithLease) args.push("--force-with-lease");
+    if (options.forceUnsafe) args.push("--force");
+    if (options.delete) args.push("--delete");
+    if (remote !== undefined) args.push("--", remote, ...refs);
+
+    const result = await this.runDisplayCommand(args, capture, 0);
+    return typeof result === "number" ? result : { ...result, command: "git push" };
+  }
+
   async gitPush(force: "safe" | "unSafe" | undefined): Promise<ExecResult> {
     const isGitRepo = await gitHelper.isRepository();
 
-    const command = (cmd: string) => {
-      if (force == "safe") {
-        return `git push ${cmd} '--force-with-lease'`;
-      } else if (force == "unSafe") {
-        return `git push ${cmd} '--force'`;
-      } else {
-        return `git push ${cmd}`;
-      }
-    };
+    const forceFlag = force === "safe" ? "--force-with-lease" : force === "unSafe" ? "--force" : undefined;
+    const args = ["push"];
+    if (forceFlag) args.push(forceFlag);
 
     let result = {
       stdout: "",
       stderr: "",
       durationMs: 0,
       success: false,
-      command: command(" "),
+      command: ["git", ...args].join(" "),
     };
     if (!isGitRepo) {
       result.stderr = "Not a git repository";
@@ -439,7 +492,7 @@ class GitCommandServices {
     // if upstream exist then directly push it
     if (currentBranch.upstream) {
       await output.info(`Upstream for '${currentBranch.current}' exist`);
-      return await exec(command(" "));
+      return exec("git", { args, timeout: 0 });
     }
     const remoteBranch = `${remote}/${currentBranch.current}`;
     output.info(`Upstream for ${currentBranch.current} not exist`);
@@ -447,9 +500,7 @@ class GitCommandServices {
       `Creating Upstream for ${currentBranch.current} to ${remoteBranch} `,
     );
     output.info("Pushing to remote...");
-    return await exec(
-      `git push --set-upstream ${remote} ${currentBranch.current}`,
-    );
+    return exec("git", { args: ["push", "--set-upstream", "--", remote, currentBranch.current], timeout: 0 });
   }
 
   async gitPull(inputBranch: string): Promise<ExecResult> {
@@ -500,7 +551,7 @@ class GitCommandServices {
     // if input branch is available then use it and return
     if (inputBranch) {
       await output.info(`Pulling from ${inputBranch} remote...`);
-      return await exec(`${command} '${remote}' '${inputBranch}'`);
+      return exec("git", { args: ["pull", "--", remote, inputBranch], timeout: 0 });
     }
 
     // if upstream exist then directly pull it
@@ -729,6 +780,22 @@ class GitCommandServices {
       command: `git remote ${operation}`,
       stdout: result.success ? messages[operation] : result.stdout,
     };
+  }
+
+  /** Fetches refs and objects, streaming Git's progress by default. */
+  async gitFetch(
+    remote: string | undefined,
+    options: GitFetchOptions,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["fetch"];
+    if (options.all) args.push("--all");
+    if (options.prune) args.push("--prune");
+    if (options.tags) args.push("--tags");
+    if (remote !== undefined) args.push("--", remote);
+
+    const result = await this.runDisplayCommand(args, capture, 0);
+    return typeof result === "number" ? result : { ...result, command: "git fetch" };
   }
 
   // small helpers

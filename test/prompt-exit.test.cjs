@@ -44,3 +44,13 @@ test("the existing selection default and literal text still work", () => {
   assert.equal(input.status, 0, input.stderr);
   assert.match(input.stdout, /RESULT exit/);
 });
+
+
+test("autocomplete preserves a default choice with an empty value", () => {
+  const result = runPrompt("autocomplete", {
+    options: [{ value: "", label: "Use the default" }, ...choices],
+  }, "\r");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /RESULT \r?\n/);
+  assert.doesNotMatch(result.stdout, /Operation cancelled/);
+});

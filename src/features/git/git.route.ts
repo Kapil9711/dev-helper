@@ -33,6 +33,7 @@ class GitCommandRouter {
     this.gitRebase();
     this.gitCherryPick();
     this.gitRemote();
+    this.gitFetch();
   }
   private gitInit() {
     this.git
@@ -164,19 +165,28 @@ class GitCommandRouter {
   private gitPush() {
     this.git
       .command("push")
-      .description("Push to remote branch")
+      .description("Push branches or tags to a remote")
+      .argument("[remote]", "Remote repository")
+      .argument("[refs...]", "Branches, tags, or refspecs to push")
+      .option("-u, --set-upstream", "Record upstream tracking for the pushed branch")
+      .option("--tags", "Push all local tags")
+      .option("--force-with-lease", "Force updates only if the remote matches the expected state")
+      .option("-d, --delete", "Delete the named refs on the remote")
+      .option("--force", "Alias for --force-with-lease")
+      .option("--force-unsafe", "Force updates without a lease")
       .option("-j, --json")
-      .option("--force")
-      .option("--force-unsafe")
       .action(gitCommandController.gitPush);
   }
 
   private gitPull() {
     this.git
       .command("pull")
-      .description("Pull from remote branch")
+      .description("Fetch and integrate changes into the current branch")
+      .argument("[remote]", "Remote repository or a branch on the default remote")
+      .argument("[branch]", "Branch to pull from an explicit remote")
+      .option("-r, --rebase", "Rebase local commits instead of merging")
+      .option("--ff-only", "Only allow a fast-forward")
       .option("-j, --json")
-      .argument("[branch]", "Branch Name")
       .action(gitCommandController.gitPull);
   }
 
@@ -264,6 +274,18 @@ class GitCommandRouter {
       .option("-v, --verbose", "List remote names and fetch/push URLs")
       .option("-j, --json", "Capture command output")
       .action(gitCommandController.gitRemote);
+  }
+
+  private gitFetch() {
+    this.git
+      .command("fetch")
+      .description("Download refs and objects from remote repositories")
+      .argument("[remote]", "Remote to fetch from")
+      .option("--all", "Fetch from all configured remotes")
+      .option("-p, --prune", "Remove stale remote-tracking refs")
+      .option("-t, --tags", "Fetch all tags from the selected remotes")
+      .option("-j, --json", "Capture fetch output")
+      .action(gitCommandController.gitFetch);
   }
 
   // auto routes

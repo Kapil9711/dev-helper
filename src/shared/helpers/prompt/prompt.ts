@@ -63,10 +63,16 @@ class Prompt {
     options: Omit<AutocompleteOptions<T>, "options" | "filter" | "validate"> & { options: Option<T>[] },
   ): Promise<T> {
     try {
+      const initial = options.options.find(({ value, disabled }) =>
+        !disabled && value === options.initialValue,
+      ) ?? options.options.find(({ disabled }) => !disabled);
+      const choices = initial && !initial.value
+        ? [initial, ...options.options.filter((option) => option !== initial), exitOption]
+        : [exitOption, ...options.options];
       const value = await autocomplete<T | typeof CANCEL_SYMBOL>({
         ...options,
-        options: [exitOption, ...options.options],
-        initialValue: options.initialValue ?? options.options.find(({ disabled }) => !disabled)?.value,
+        options: choices,
+        initialValue: initial?.value,
         validate: (value) => value === undefined ? "Select a matching option or press Esc to exit." : undefined,
       });
       this.handleCancel(value);

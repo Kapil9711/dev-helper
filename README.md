@@ -239,5 +239,46 @@ Pass the source directly to skip the picker, for example
 `vh git clone --depth 1 -b main <repository> <directory>` or
 `vh git clone --mirror <repository>`.
 
+## Git fetch
+
+Run `vh git fetch` to choose options and then select a configured remote or
+use Git's default. Selecting `--all` skips the remote picker.
+
+- `--all` fetches from all configured remotes that participate in fetch-all.
+- `-p` / `--prune` removes stale remote-tracking refs. It does not delete
+  branches on the remote.
+- `-t` / `--tags` fetches all tags from the selected remotes.
+
+Pass flags or a remote directly to skip the picker, for example
+`vh git fetch --all --prune --tags` or `vh git fetch origin --prune`.
+Fetching updates refs and objects without merging changes into your current branch.
+
+## Git pull and push
+
+Run `vh git pull` to choose Git's configured integration strategy,
+`--rebase`, or `--ff-only`, and optionally choose a remote and branch.
+Rebase replays local commits; fast-forward-only refuses to integrate diverged
+history. Direct examples:
+
+```sh
+vh git pull --rebase
+vh git pull --ff-only origin main
+```
+
+Run `vh git push` to push the current branch, set upstream tracking, push
+tags, force-push with a lease, or delete a remote branch. The picker asks for
+confirmation before a force-push or a remote deletion. Direct examples:
+
+```sh
+vh git push -u origin main
+vh git push --tags origin
+vh git push --force-with-lease origin main
+vh git push --delete origin old-branch
+```
+
+A force-with-lease push rejects a remote ref that no longer matches Git's
+expected value. Delete removes a ref on the remote. Existing `--force` (lease)
+and `--force-unsafe` flags remain supported.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

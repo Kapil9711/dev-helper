@@ -4,7 +4,7 @@ import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { prepareBranchReplacement, replaceBranchHistory } from "./git-history.service.ts";
 import { resolvePickedFile } from "./git-file-pick.service.ts";
-import { gitCommandService, type GitCherryPickMode, type GitCloneOptions, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitRemoteOperation, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitCherryPickMode, type GitCloneOptions, type GitCommitFlags, type GitDiffFlag, type GitFetchOptions, type GitMergeMode, type GitRebaseMode, type GitRemoteOperation, type GitPullOptions, type GitPushOptions, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -86,6 +86,7 @@ class GitCommandController {
     this.gitRebase = this.gitRebase.bind(this);
     this.gitCherryPick = this.gitCherryPick.bind(this);
     this.gitRemote = this.gitRemote.bind(this);
+    this.gitFetch = this.gitFetch.bind(this);
   }
 
   /**
@@ -614,19 +615,182 @@ class GitCommandController {
     await this.printGitDisplayResult(result, options);
   }
 
-  async gitPush(options: CommandOptions) {
-    const force = options.force
-      ? "safe"
-      : options.forceUnsafe
-        ? "unSafe"
-        : undefined;
-    const result = await gitCommandService.gitPush(force);
-    await output.autoPrint(result, options);
+  /** Pushes explicit refs or asks for a push operation and its destination. */
+  async gitPush(
+    remote: string | undefined,
+    refs: string[],
+    options: GitPushOptions & { force?: boolean; json?: boolean },
+  ): Promise<void> {
+    let flags: GitPushOptions = { ...options, forceWithLease: options.forceWithLease || options.force };
+    if (flags.forceWithLease && flags.forceUnsafe) {
+      console.error("Choose --force-with-lease or --force-unsafe.");
+      process.exitCode = 1;
+      return;
+    }
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    const explicitMode = flags.setUpstream || flags.tags || flags.forceWithLease || flags.forceUnsafe || flags.delete;
+    const pickMode = interactive && remote === undefined && !explicitMode;
+
+    if (pickMode) {
+      const mode = await prompt.select<"default" | "setUpstream" | "tags" | "forceWithLease" | "delete">({
+        message: "Choose a Git push operation",
+        options: [
+          { value: "default", label: "Push current branch" },
+          { value: "setUpstream", label: "-u, --set-upstream", hint: "Push a branch and record its upstream" },
+          { value: "tags", label: "--tags", hint: "Push all local tags" },
+          { value: "forceWithLease", label: "--force-with-lease", hint: "Force push if the remote ref matches the expected state" },
+          { value: "delete", label: "--delete", hint: "Delete a remote branch" },
+        ],
+        initialValue: "default",
+      });
+
+      if (mode === "default") {
+        await this.pushCurrentBranch(options);
+        return;
+      }
+      flags = { [mode]: true };
+    }
+
+    if (interactive && (pickMode || flags.delete || flags.setUpstream)) {
+      if (remote === undefined) {
+        const selected = await this.selectRemoteName("Select a remote to push to", !flags.delete && !flags.setUpstream);
+        if (selected === undefined) return;
+        remote = selected || undefined;
+      }
+      if (!refs.length && (flags.delete || flags.setUpstream)) {
+        const branch = flags.delete
+          ? await this.selectRemoteBranch(remote ?? "", "Select a remote branch to delete", false)
+          : await this.selectLocalPushBranch();
+        if (branch === undefined) return;
+        refs = [branch];
+        if (flags.delete) {
+          await prompt.confirm({
+            message: `Delete "${branch}" from remote "${remote}"?`,
+            initialValue: false,
+          });
+        }
+      }
+      if (pickMode && flags.forceWithLease) {
+        await prompt.confirm({ message: "Push with --force-with-lease?", initialValue: false });
+      }
+    }
+
+    if (flags.delete && (!remote || !refs.length)) {
+      console.error("Specify a remote and branch to delete. Usage: vh git push --delete <remote> <branch>");
+      process.exitCode = 1;
+      return;
+    }
+    if (remote === undefined && !refs.length &&
+        !flags.setUpstream && !flags.tags && !flags.delete && !options.forceWithLease && !pickMode) {
+      await this.pushCurrentBranch(options);
+      return;
+    }
+
+    const result = await gitCommandService.gitPushWithOptions(remote, refs, flags, options.json);
+    await this.printGitDisplayResult(result, options);
   }
 
-  async gitPull(branch: string, options: CommandOptions) {
-    const result = await gitCommandService.gitPull(branch);
-    await output.autoPrint(result, options);
+  private async pushCurrentBranch(options: { force?: boolean; forceUnsafe?: boolean; json?: boolean }): Promise<void> {
+    const force = options.force ? "safe" : options.forceUnsafe ? "unSafe" : undefined;
+    const result = await gitCommandService.gitPush(force);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async selectLocalPushBranch(): Promise<string | undefined> {
+    const branches = await gitCommandService.listBranchChoices();
+    if (!Array.isArray(branches)) {
+      await this.printGitDisplayResult(branches, {});
+      return;
+    }
+    if (!branches.length) {
+      await output.info("No local branches to push.");
+      return;
+    }
+    return prompt.autocomplete({
+      message: "Select a local branch to push",
+      placeholder: "Search local branches",
+      initialValue: branches.find(({ current }) => current)?.name,
+      options: branches.map(({ name, current }) => ({ value: name, label: name, hint: current ? "Current" : undefined })),
+    });
+  }
+
+  /** Pulls with an explicit strategy or opens the remote and branch pickers. */
+  async gitPull(
+    remote: string | undefined,
+    branch: string | undefined,
+    options: GitPullOptions & { json?: boolean },
+  ): Promise<void> {
+    let flags: GitPullOptions = options;
+    if (remote === undefined && !options.rebase && !options.ffOnly &&
+        !options.json && process.stdin.isTTY && process.stdout.isTTY) {
+      const mode = await prompt.select<"default" | "rebase" | "ffOnly">({
+        message: "Choose a Git pull strategy",
+        options: [
+          { value: "default", label: "Use Git's configured strategy" },
+          { value: "rebase", label: "--rebase", hint: "Replay local commits on the fetched branch" },
+          { value: "ffOnly", label: "--ff-only", hint: "Refuse if the branches have diverged" },
+        ],
+        initialValue: "default",
+      });
+      if (mode !== "default") flags = { [mode]: true };
+      const selected = await this.selectRemoteName("Select a remote to pull from", true);
+      if (selected === undefined) return;
+      if (selected) {
+        remote = selected;
+        const selectedBranch = await this.selectRemoteBranch(remote, "Select a branch to pull", true);
+        if (selectedBranch === undefined) return;
+        branch = selectedBranch || undefined;
+      }
+    } else if (remote !== undefined && branch === undefined) {
+      const remotes = await gitCommandService.listRemoteNames();
+      if (!Array.isArray(remotes)) {
+        await this.printGitDisplayResult(remotes, options);
+        return;
+      }
+      // Keep the original single-argument form for a branch on the first configured remote.
+      if (!remotes.includes(remote) && !remote.includes(":") && !remote.startsWith("/") && !remote.startsWith(".")) {
+        if (!options.rebase && !options.ffOnly) {
+          await this.pullCurrentBranch(remote, options);
+          return;
+        }
+        if (remotes.length) [remote, branch] = [remotes[0], remote];
+      }
+    }
+
+    if (remote === undefined && !flags.rebase && !flags.ffOnly) {
+      await this.pullCurrentBranch(undefined, options);
+      return;
+    }
+    const result = await gitCommandService.gitPullWithOptions(remote, branch, flags, options.json);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async pullCurrentBranch(branch: string | undefined, options: { json?: boolean }): Promise<void> {
+    const result = await gitCommandService.gitPull(branch ?? "");
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async selectRemoteBranch(remote: string, message: string, allowDefault: boolean): Promise<string | undefined> {
+    const branches = await gitCommandService.listBranchChoices(true);
+    if (!Array.isArray(branches)) {
+      await this.printGitDisplayResult(branches, {});
+      return;
+    }
+    const prefix = `refs/remotes/${remote}/`;
+    const manual = ":manual";
+    const branch = await prompt.autocomplete({
+      message,
+      placeholder: "Search remote branches",
+      options: [
+        ...(allowDefault ? [{ value: "", label: "Use Git's default branch" }] : []),
+        ...branches.filter(({ ref }) => ref.startsWith(prefix)).map(({ ref }) => {
+          const name = ref.slice(prefix.length);
+          return { value: name, label: name };
+        }),
+        { value: manual, label: "Enter a branch name manually" },
+      ],
+    });
+    return branch === manual ? this.promptRemoteValue("Remote branch name", "main") : branch;
   }
 
   async gitCheckout(branch: string, options: CommandOptions) {
@@ -1098,20 +1262,24 @@ class GitCommandController {
     await this.printGitDisplayResult(result, options);
   }
 
-  private async selectRemoteName(): Promise<string | undefined> {
+  private async selectRemoteName(message = "Select a remote", allowDefault = false): Promise<string | undefined> {
     const names = await gitCommandService.listRemoteNames();
     if (!Array.isArray(names)) {
       await this.printGitDisplayResult(names, {});
       return;
     }
     if (!names.length) {
+      if (allowDefault) return "";
       await output.info("No remotes configured. Use vh git remote add <name> <url>.");
       return;
     }
     return prompt.autocomplete({
-      message: "Select a remote",
+      message,
       placeholder: "Search remote names",
-      options: names.map((name) => ({ value: name, label: name })),
+      options: [
+        ...(allowDefault ? [{ value: "", label: "Use Git's default remote" }] : []),
+        ...names.map((name) => ({ value: name, label: name })),
+      ],
     });
   }
 
@@ -1121,6 +1289,54 @@ class GitCommandController {
       placeholder,
       validate: (value) => value?.trim() ? undefined : "Enter a value.",
     })).trim();
+  }
+
+  /** Fetches directly or prompts for flags and a configured remote. */
+  async gitFetch(
+    remote: string | undefined,
+    options: GitFetchOptions & { json?: boolean },
+  ): Promise<void> {
+    let flags: GitFetchOptions = options;
+    if (remote === undefined && !options.all && !options.prune && !options.tags &&
+        !options.json && process.stdin.isTTY && process.stdout.isTTY) {
+      const selection = await prompt.multiselect<keyof GitFetchOptions>({
+        message: "Select Git fetch options",
+        options: [
+          { value: "all", label: "--all", hint: "Fetch from all remotes" },
+          { value: "prune", label: "-p, --prune", hint: "Remove stale remote-tracking refs" },
+          { value: "tags", label: "-t, --tags", hint: "Fetch all tags" },
+        ],
+        required: false,
+      });
+      flags = Object.fromEntries(selection.map((flag) => [flag, true]));
+
+      if (!flags.all) {
+        const names = await gitCommandService.listRemoteNames();
+        if (!Array.isArray(names)) {
+          await this.printGitDisplayResult(names, options);
+          return;
+        }
+        if (names.length) {
+          const selected = await prompt.autocomplete({
+            message: "Select a remote to fetch",
+            placeholder: "Search remote names",
+            options: [
+              { value: "", label: "Use Git's default remote" },
+              ...names.map((name) => ({ value: name, label: name })),
+            ],
+          });
+          remote = selected || undefined;
+        }
+      }
+    }
+
+    if (flags.all && remote !== undefined) {
+      console.error("Use --all without a remote argument.");
+      process.exitCode = 1;
+      return;
+    }
+
+    await this.printGitDisplayResult(await gitCommandService.gitFetch(remote, flags, options.json), options);
   }
 
   // combined controllers
@@ -1149,7 +1365,7 @@ class GitCommandController {
     //if commit fail return early
     if (!result.success) return;
 
-    return this.gitPush(options);
+    return this.pushCurrentBranch(options);
   }
 
   async gitPullWithCommitAndAdd(
@@ -1170,7 +1386,7 @@ class GitCommandController {
     //if commit fail return early
     if (!result.success) return;
 
-    return this.gitPull(inputBranch, options);
+    return this.pullCurrentBranch(inputBranch, options);
   }
 
   async gitPushWithPullAndCommit(
@@ -1203,7 +1419,7 @@ class GitCommandController {
     //if pull fail return early
     if (!result.success) return;
     await output.info(chalk.blueBright("4/4 Step (pushing to remote branch)"));
-    return this.gitPush(options);
+    return this.pushCurrentBranch(options);
   }
 
   async gitCheckoutWithCommitAndAdd(
