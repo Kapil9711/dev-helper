@@ -464,3 +464,28 @@ already declared in the project. The bare flag does the same in scripts.
 
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.
+
+### Run native Expo builds
+
+Use `vh expo run:android` or `vh expo run:ios` to build and launch the app locally with the project's saved runner. In a terminal, the bare commands open an options menu. Press Enter with nothing selected for the default debug build or Esc to exit. Supplying flags runs Expo directly.
+
+| Platform | Options |
+| --- | --- |
+| Android | `--variant <variant>`, `-p, --port <port>`, `-o, --output <dir>`, `--binary <apk>`, `--active-arch-only` |
+| iOS | `--configuration <configuration>`, `--simulator [name]`, `--scheme <scheme>`, `--binary <app>`, `--xcconfig <path>` |
+| Both | `-d, --device [device]`, `--no-build-cache`, `--no-install`, `--no-bundler` |
+
+```sh
+vh expo run:android --variant release -d
+vh expo run:android --binary ./build/app.apk
+vh expo run:ios --configuration Release --simulator "iPhone 16"
+vh expo run:ios --scheme MyApp --xcconfig ./ios/Local.xcconfig
+```
+
+- `-d` without a name or ID opens Expo's device picker. The iOS alias `--simulator` uses the same picker, which can include physical devices.
+- `--active-arch-only` queries the primary ABI of a connected Android device using ADB and sets the React Native Gradle architecture property. Connect one device or pass its ADB serial via `-d`. Custom Gradle projects must honor that property.
+- `--xcconfig` passes an absolute file path to Xcode through `XCODE_XCCONFIG_FILE`. Relative paths in the command are resolved from the Expo project root.
+- `--binary` skips compilation. Use an installable APK on Android or a compatible `.app` on iOS. Android App Bundles require conversion to APKs before installation.
+- `--no-build-cache` clears the native build cache, `--no-install` skips dependency installation, and `--no-bundler` skips starting Metro.
+
+See the [Expo CLI documentation](https://docs.expo.dev/more/expo-cli/#compiling) for native toolchain requirements.

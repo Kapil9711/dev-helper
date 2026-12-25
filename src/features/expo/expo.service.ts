@@ -118,9 +118,9 @@ export async function saveExpoRunner(root: string, runner: ExpoRunner): Promise<
 
 
 /** Runs Expo in the package root with the caller's terminal and returns its exit status. */
-export function runProjectExpo(root: string, runner: ExpoRunner, args: string[]): Promise<number> {
+export function runProjectExpo(root: string, runner: ExpoRunner, args: string[], env = process.env): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(runner, ["expo", ...args], { cwd: root, stdio: "inherit" });
+    const child = spawn(runner, ["expo", ...args], { cwd: root, stdio: "inherit", env });
     child.once("error", (error: NodeJS.ErrnoException) => {
       const missing = error.code === "ENOENT";
       console.error(missing ? `Could not find ${runner} on PATH. Choose an installed runner with vh expo setup.` : error.message);
