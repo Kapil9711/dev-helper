@@ -222,5 +222,22 @@ vh git remote set-url upstream https://example.com/new-project.git
 vh git remote remove upstream
 ```
 
+## Git clone
+
+Run `vh git clone` in a terminal to select clone options and enter a
+repository URL or local path. Leave the destination blank to use Git's
+default directory name.
+
+- `--depth 1` downloads shallow history. The picker defaults to a depth of 1
+  when shallow mode is selected. Git requires a `file://` URL to apply depth
+  to a local clone.
+- `-b <branch>` checks out the specified branch or tag.
+- `--recurse-submodules` initializes submodules in the new working tree.
+- `--mirror` creates a bare mirror with no checked-out working tree.
+
+Pass the source directly to skip the picker, for example
+`vh git clone --depth 1 -b main <repository> <directory>` or
+`vh git clone --mirror <repository>`.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

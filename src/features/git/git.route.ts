@@ -7,6 +7,7 @@ class GitCommandRouter {
     this.git = program.command("git");
     // acutal commands
     this.gitInit();
+    this.gitClone();
     this.gitStatus();
     this.gitDiff();
     this.gitLog();
@@ -41,6 +42,20 @@ class GitCommandRouter {
       .option("-j, --json")
       .action(gitCommandController.gitInit);
   }
+  private gitClone() {
+    this.git
+      .command("clone")
+      .description("Clone a repository into a new directory")
+      .argument("[repository]", "Repository URL or local path")
+      .argument("[directory]", "Destination directory")
+      .option("--depth <count>", "Make a shallow clone")
+      .option("-b, --branch <name>", "Check out a specific branch or tag")
+      .option("--recurse-submodules", "Initialize and clone submodules")
+      .option("--mirror", "Make a bare mirror of the repository")
+      .option("-j, --json", "Capture clone output")
+      .action(gitCommandController.gitClone);
+  }
+
   private gitStatus() {
     this.git
       .command("status")

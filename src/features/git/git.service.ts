@@ -8,6 +8,14 @@ import { exec, ExecResult } from "../../shared/helpers/shell/exec.ts";
 /** Status options supported by the CLI. */
 export type GitStatusFlag = "--short" | "--branch" | "--ignored";
 
+/** Native clone options supported by the CLI. */
+export type GitCloneOptions = {
+  depth?: string;
+  branch?: string;
+  recurseSubmodules?: boolean;
+  mirror?: boolean;
+};
+
 /** Commit metadata displayed in the revision picker. */
 export type GitCommitSummary = {
   hash: string;
@@ -68,6 +76,26 @@ class GitCommandServices {
       : defaultBranch);
 
     return exec("git", { args: ["init", "--initial-branch=" + branch] });
+  }
+
+  /** Clones a repository with native Git options and streams progress by default. */
+  async gitClone(
+    repository: string,
+    directory: string | undefined,
+    options: GitCloneOptions,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["clone"];
+    if (options.depth !== undefined) args.push(`--depth=${options.depth}`);
+    if (options.branch !== undefined) args.push(`--branch=${options.branch}`);
+    if (options.recurseSubmodules) args.push("--recurse-submodules");
+    if (options.mirror) args.push("--mirror");
+    args.push("--", repository);
+    if (directory !== undefined) args.push(directory);
+
+    if (!capture) return this.runDisplayCommand(args, false);
+    const result = await exec("git", { args, timeout: 0 });
+    return { ...result, command: "git clone" };
   }
 
   /** Returns Git status output and success for the supplied flags. */

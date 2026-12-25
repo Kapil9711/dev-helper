@@ -4,7 +4,7 @@ import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { prepareBranchReplacement, replaceBranchHistory } from "./git-history.service.ts";
 import { resolvePickedFile } from "./git-file-pick.service.ts";
-import { gitCommandService, type GitCherryPickMode, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitRemoteOperation, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitCherryPickMode, type GitCloneOptions, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitRemoteOperation, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -51,10 +51,17 @@ function validateLogCount(value: string): string | undefined {
   }
 }
 
+function validateCloneDepth(value: string): string | undefined {
+  if (!/^\d+$/.test(value) || Number(value) < 1 || !Number.isSafeInteger(Number(value))) {
+    return "Enter a positive whole number for the clone depth.";
+  }
+}
+
 /** Routes Git CLI actions to the service and formats their results. */
 class GitCommandController {
   constructor() {
     this.gitInit = this.gitInit.bind(this);
+    this.gitClone = this.gitClone.bind(this);
     this.gitStatus = this.gitStatus.bind(this);
     this.gitDiff = this.gitDiff.bind(this);
     this.gitLog = this.gitLog.bind(this);
@@ -92,6 +99,68 @@ class GitCommandController {
     );
     if (!result.success) process.exitCode = 1;
     await output.autoPrint(result, options);
+  }
+
+  /** Clones a repository supplied directly or chosen through terminal prompts. */
+  async gitClone(
+    repository: string | undefined,
+    directory: string | undefined,
+    options: GitCloneOptions & { json?: boolean },
+  ): Promise<void> {
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    if (repository === undefined && interactive) {
+      if (options.depth === undefined && options.branch === undefined && !options.recurseSubmodules && !options.mirror) {
+        options = await this.promptForCloneOptions();
+      }
+      repository = (await prompt.input({
+        message: "Repository URL or local path",
+        validate: (value) => value?.trim() ? undefined : "Enter a repository URL or path.",
+      })).trim();
+      directory = await prompt.input({ message: "Destination directory (Enter for Git's default)" });
+      if (!directory.trim()) directory = undefined;
+    }
+
+    const depthError = options.depth === undefined ? undefined : validateCloneDepth(options.depth);
+    if (!repository || directory === "" || options.branch === "" || depthError) {
+      console.error(depthError ?? "Specify a repository and use nonempty branch and destination arguments.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const result = await gitCommandService.gitClone(repository, directory, options, options.json);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async promptForCloneOptions(): Promise<GitCloneOptions> {
+    const selection = await prompt.multiselect<keyof GitCloneOptions>({
+      message: "Select Git clone options",
+      options: [
+        { value: "depth", label: "--depth", hint: "Shallow clone (default depth: 1)" },
+        { value: "branch", label: "-b, --branch", hint: "Check out a branch or tag" },
+        { value: "recurseSubmodules", label: "--recurse-submodules", hint: "Initialize submodules" },
+        { value: "mirror", label: "--mirror", hint: "Bare repository with mirrored refs" },
+      ],
+      required: false,
+    });
+
+    const options: GitCloneOptions = {
+      recurseSubmodules: selection.includes("recurseSubmodules"),
+      mirror: selection.includes("mirror"),
+    };
+    if (selection.includes("depth")) {
+      options.depth = (await prompt.input({
+        message: "Clone depth (Enter for 1)",
+        defaultValue: "1",
+        validate: (value) => validateCloneDepth(value?.trim() || "1"),
+      })).trim() || "1";
+    }
+    if (selection.includes("branch")) {
+      options.branch = (await prompt.input({
+        message: "Branch or tag name",
+        validate: (value) => value?.trim() ? undefined : "Enter a branch or tag name.",
+      })).trim();
+    }
+    return options;
   }
 
   /** Runs Git status using the supplied options or terminal selections. */
