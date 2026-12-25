@@ -489,3 +489,27 @@ vh expo run:ios --scheme MyApp --xcconfig ./ios/Local.xcconfig
 - `--no-build-cache` clears the native build cache, `--no-install` skips dependency installation, and `--no-bundler` skips starting Metro.
 
 See the [Expo CLI documentation](https://docs.expo.dev/more/expo-cli/#compiling) for native toolchain requirements.
+
+### Export, inspect, and maintain an Expo project
+
+These commands use the project's saved Expo runner. In a terminal, bare `export`, `config`, and `install` offer options with Esc to exit. Bare `customize` uses Expo's own template picker. Explicit arguments and flags skip VH's prompts.
+
+| Command | Usage |
+| --- | --- |
+| `vh expo export` | Export JS bundles, assets, and configured web output. Use `--platform <ios\|android\|web\|all>`, `--output-dir <dir>` (default `dist`), `--dev`, `--dump-sourcemap` (alias for `--source-maps`), `--clear`, or `--no-bytecode`. |
+| `vh expo config` | Print resolved config. Use `--type <public\|prebuild\|introspect>` for a specific view, `--full` for expanded data, or `--json` for scripts. |
+| `vh expo install [packages...]` | Install SDK-compatible packages. Use `--fix` to align versions, `--check` for a read-only compatibility check, or `--dev` to install named packages as dev dependencies. |
+| `vh expo customize [files...]` | Generate config files such as `metro.config.js` and `babel.config.js`. Expo determines which templates are available for the installed SDK. |
+| `vh expo lint` | Set up or run Expo's ESLint configuration. |
+| `vh expo login`, `vh expo logout`, `vh expo whoami` | Sign in, sign out, or show the current Expo account. |
+
+```sh
+vh expo export --platform web --output-dir ./web-build --dump-sourcemap
+vh expo config --type public --json
+vh expo install expo-camera expo-location
+vh expo install typescript --dev
+vh expo install --check
+vh expo customize metro.config.js babel.config.js
+```
+
+VH runs `install --check` with `CI=1` so Expo reports incompatible versions without offering to install fixes. Expo returns a nonzero status when incompatible versions are found.

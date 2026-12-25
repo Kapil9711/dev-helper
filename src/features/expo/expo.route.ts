@@ -2,6 +2,7 @@
 import { Option, type Command } from "commander";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { registerExpoPrebuildCommand } from "./expo-prebuild.route.ts";
+import { registerExpoProjectCommands } from "./expo-project.route.ts";
 import { registerExpoRunCommands } from "./expo-run.route.ts";
 import { registerExpoStartCommand, startExpo } from "./expo-start.route.ts";
 import { findExpoProject, readExpoRunner, saveExpoRunner, type ExpoRunner } from "./expo.service.ts";
@@ -23,6 +24,7 @@ export function registerExpoCommand(program: Command): void {
   registerExpoStartCommand(expo);
   registerExpoPrebuildCommand(expo);
   registerExpoRunCommands(expo);
+  registerExpoProjectCommands(expo);
 }
 
 async function setupExpo(options: { runner?: ExpoRunner }): Promise<void> {
