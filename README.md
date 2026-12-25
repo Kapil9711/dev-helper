@@ -342,5 +342,76 @@ using its configured push destination. If the branch has no remote upstream,
 VH sets one on the configured push remote, `origin`, or the first remote. A failed step stops the
 workflow. If you exit after staging or committing, those changes remain.
 
+## GitHub CLI
+
+Install [GitHub CLI](https://cli.github.com/) so `gh` is on your PATH. Use
+`vh gh auth login` to sign in, or use your existing GitHub CLI authentication.
+Run `vh gh` in a terminal for shortcuts to a GET API request, pull requests,
+issues, repository details, and authentication management.
+
+You can pass any native GitHub CLI command directly. VH forwards the arguments,
+standard input, output, errors, and exit status, so the same commands work in
+scripts and pipelines. The [GitHub CLI API manual](https://cli.github.com/manual/gh_api)
+documents options such as `--method`, `--input`, `--paginate`, and `--jq`.
+
+```sh
+vh gh --help
+vh gh pr list --state open
+vh gh repo view --json nameWithOwner
+vh gh api 'repos/{owner}/{repo}/releases' --paginate --jq '.[].tag_name'
+```
+
+### GitHub authentication
+
+Run `vh gh auth` to choose login, logout, status, switch, token, or refresh.
+Login and refresh prompt for an optional hostname and comma-separated scopes,
+then GitHub CLI handles authentication. Switch uses GitHub CLI's account
+picker. Showing a token from the menu requires confirmation.
+
+The logout picker defaults to local-only logout with `--no-revoke`. Choose
+revocation separately if you want GitHub CLI to revoke its OAuth token as
+well. Direct commands use GitHub CLI's native defaults and flags. See the
+[GitHub CLI logout manual](https://cli.github.com/manual/gh_auth_logout).
+
+```sh
+vh gh auth login --hostname github.com -s read:org
+vh gh auth logout --no-revoke
+vh gh auth status
+vh gh auth switch
+vh gh auth token
+vh gh auth refresh -s read:org
+```
+
+### GitHub CLI configuration
+
+Run `vh gh config` to read, set, or list GitHub CLI settings or clear its
+cache. Leave the host blank for global settings, or supply a host for
+per-host configuration. The picker asks for confirmation before clearing
+the cache. Direct commands use the [native GitHub CLI config options](https://cli.github.com/manual/gh_config).
+
+```sh
+vh gh config get editor
+vh gh config set editor "code --wait"
+vh gh config set git_protocol ssh --host github.com
+vh gh config list
+vh gh config clear-cache
+```
+
+### GitHub CLI aliases, extensions, and environment
+
+Run `vh gh alias` to set, list, delete, or import aliases from YAML. For
+example, run `vh gh alias set open-prs "pr list --state open"` and then
+`vh gh open-prs`. Direct `vh gh alias import -` reads YAML from standard
+input. See [GitHub CLI alias import](https://cli.github.com/manual/gh_alias_import).
+
+Run `vh gh extension` to install, list, upgrade, remove, or create extensions.
+The upgrade picker supports `--all` and `--dry-run`, and creation uses
+GitHub CLI's own prompts. For example, run
+`vh gh extension upgrade --all --dry-run` to preview upgrades.
+See [GitHub CLI extension upgrade](https://cli.github.com/manual/gh_extension_upgrade).
+
+Run `vh gh environment` to view the [GitHub CLI environment documentation](https://cli.github.com/manual/gh_help_environment).
+It describes supported variables without displaying your current values.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

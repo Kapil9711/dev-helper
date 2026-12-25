@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { registerGhCommand, runGhCommand } from "./features/gh/gh.route.ts";
 import { gitCommandRouter } from "./features/git/git.route.ts";
 import { logsCommandRouter } from "./features/logs/logs.route.ts";
 
@@ -9,14 +10,23 @@ export class App {
     this.program = new Command();
   }
 
-  initialiazeCommandar() {
+  /** Configures VH and dispatches a command from the process arguments. */
+  async initialiazeCommandar(): Promise<void> {
     this.program.name("vh").description("VH Helper CLI").version("1.0.1");
     this.registerAllCommands();
+
+    const [, , command, ...args] = process.argv;
+    if (command === "gh") {
+      // Forward native gh flags and separators before Commander can consume them.
+      process.exitCode = await runGhCommand(args);
+      return;
+    }
     this.program.parse();
   }
 
   registerAllCommands() {
     gitCommandRouter.register(this.program);
+    registerGhCommand(this.program);
     logsCommandRouter.register(this.program);
   }
 }
