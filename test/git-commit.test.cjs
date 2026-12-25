@@ -1,0 +1,64 @@
+/** Exercises the built commit command with a temporary Git repository. */
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join, resolve } = require("node:path");
+const { test } = require("node:test");
+
+const cli = resolve(__dirname, "../dist/bin/index.js");
+
+test("commit handles literal messages, auto-staging, amend, empty commits, and signer errors", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "vh-git-commit-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const run = (command, args) => spawnSync(command, args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", GIT_CONFIG_GLOBAL: "/dev/null" },
+    timeout: 10000,
+  });
+  const git = (...args) => {
+    const result = run("git", args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = (...args) => run(process.execPath, [cli, "git", "commit", ...args]);
+  const verify = (args, subject) => {
+    const result = commit(...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(git("log", "-1", "--format=%s"), subject);
+  };
+
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  writeFileSync(join(cwd, "tracked.txt"), "first\n");
+  git("add", ".");
+  verify(["-m", "It's a literal message"], "It's a literal message");
+
+  writeFileSync(join(cwd, "tracked.txt"), "second\n");
+  writeFileSync(join(cwd, "untracked.txt"), "new\n");
+  verify(["-am", "Tracked updates"], "Tracked updates");
+  assert.match(git("status", "--short"), /\?\? untracked\.txt/);
+  assert.equal(git("show", "HEAD:tracked.txt"), "second");
+
+  verify(["--amend", "-m", "Replacement"], "Replacement");
+  assert.equal(git("rev-list", "--count", "HEAD"), "2");
+  writeFileSync(join(cwd, "tracked.txt"), "third\n");
+  git("add", "tracked.txt");
+  verify(["--amend"], "Replacement");
+  assert.equal(git("show", "HEAD:tracked.txt"), "third");
+
+  const tree = git("rev-parse", "HEAD^{tree}");
+  verify(["--allow-empty", "Empty marker", "--json"], "Empty marker");
+  assert.equal(git("rev-parse", "HEAD^{tree}"), tree);
+  assert.notEqual(commit("-m", "No changes").status, 0);
+  assert.match(commit().stderr, /message is required/i);
+
+  git("config", "gpg.program", "false");
+  const head = git("rev-parse", "HEAD");
+  const signing = commit("-S", "--allow-empty", "-m", "Signed marker");
+  assert.notEqual(signing.status, 0);
+  assert.match(signing.stderr, /sign/i);
+  assert.equal(git("rev-parse", "HEAD"), head);
+});

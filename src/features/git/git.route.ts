@@ -1,4 +1,4 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { gitCommandController } from "./git.controller.ts";
 
 class GitCommandRouter {
@@ -13,6 +13,8 @@ class GitCommandRouter {
     this.gitShow();
     this.gitBlame();
     this.gitAdd();
+    this.gitRm();
+    this.gitMv();
     this.gitCommit();
     this.gitPush();
     this.gitPull();
@@ -25,6 +27,7 @@ class GitCommandRouter {
     this.gitCheckout();
     this.gitCheckoutWithCommitAndAdd();
     this.gitBranch();
+    this.gitSwitch();
   }
   private gitInit() {
     this.git
@@ -104,6 +107,26 @@ class GitCommandRouter {
       .action(gitCommandController.gitAdd);
   }
 
+  private gitRm() {
+    this.git
+      .command("rm")
+      .description("Untrack files while keeping them on disk")
+      .argument("[paths...]", "Tracked files to untrack")
+      .option("--cached", "Remove paths from the index only")
+      .option("-j, --json")
+      .action(gitCommandController.gitRm);
+  }
+
+  private gitMv() {
+    this.git
+      .command("mv")
+      .description("Move or rename a tracked path and stage the change")
+      .argument("[source]", "Tracked path to move")
+      .argument("[destination]", "New path or destination directory")
+      .option("-j, --json")
+      .action(gitCommandController.gitMv);
+  }
+
   private gitCommit() {
     this.git
       .command("commit")
@@ -149,9 +172,25 @@ class GitCommandRouter {
   private gitBranch() {
     this.git
       .command("branch")
-      .description("All Branch List")
-      .option("-b, --new-branch")
+      .description("List or delete branches")
+      .addOption(new Option("-b, --new-branch").hideHelp())
+      .argument("[branch]", "Local branch to delete")
+      .option("-a, --all", "List local and remote-tracking branches")
+      .option("-v, --verbose", "Show details, repeat for upstream information", (_value, count: number) => count + 1, 0)
+      .option("-d, --delete", "Delete a merged branch")
+      .option("-D, --force-delete", "Delete a branch even if unmerged")
+      .option("-j, --json")
       .action(gitCommandController.gitBranch);
+  }
+
+  private gitSwitch() {
+    this.git
+      .command("switch")
+      .description("Switch to an existing branch or create a new one")
+      .argument("[branch]", "Branch to switch to, or starting point when creating")
+      .option("-c, --create <branch>", "Create and switch to a new branch")
+      .option("-j, --json")
+      .action(gitCommandController.gitSwitch);
   }
 
   // auto routes

@@ -49,6 +49,8 @@ class GitCommandController {
     this.gitShow = this.gitShow.bind(this);
     this.gitBlame = this.gitBlame.bind(this);
     this.gitAdd = this.gitAdd.bind(this);
+    this.gitRm = this.gitRm.bind(this);
+    this.gitMv = this.gitMv.bind(this);
     this.gitCommit = this.gitCommit.bind(this);
     this.gitPush = this.gitPush.bind(this);
     this.gitPull = this.gitPull.bind(this);
@@ -60,6 +62,7 @@ class GitCommandController {
     this.gitCheckoutWithCommitAndAdd =
       this.gitCheckoutWithCommitAndAdd.bind(this);
     this.gitBranch = this.gitBranch.bind(this);
+    this.gitSwitch = this.gitSwitch.bind(this);
   }
 
   /**
@@ -388,8 +391,9 @@ class GitCommandController {
       await this.stageIgnoredFiles();
       return;
     }
-    if (mode === "update" &&
-        !await prompt.confirm({ message: "Stage all tracked updates and deletions?" })) return;
+    if (mode === "update") {
+      await prompt.confirm({ message: "Stage all tracked updates and deletions?" });
+    }
 
     const result = mode === "paths"
       ? await gitCommandService.gitAdd()
@@ -413,11 +417,71 @@ class GitCommandController {
       options: files.map((path) => ({ value: path, label: JSON.stringify(path).slice(1, -1) })),
       required: false,
     });
-    if (!paths.length || !await prompt.confirm({ message: "Force-stage the selected ignored files?", initialValue: false })) {
-      return;
-    }
+    if (!paths.length) return;
+    await prompt.confirm({ message: "Force-stage the selected ignored files?", initialValue: false });
     const result = await gitCommandService.stagePaths(paths, { force: true }, true);
     await this.printGitDisplayResult(result, {});
+  }
+
+  /** Removes tracked paths from the index, optionally selecting a file first. */
+  async gitRm(
+    paths: string[],
+    options: { cached?: boolean; json?: boolean },
+  ): Promise<void> {
+    if (paths.length && !options.cached) {
+      console.error("Use --cached to untrack files while keeping them on disk.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    const selected = !paths.length && interactive;
+    if (selected) {
+      const file = await this.selectGitFile();
+      if (file === undefined) return;
+      await prompt.confirm({
+        message: "Untrack the selected file and keep it on disk?",
+        initialValue: false,
+      });
+      paths = [file];
+    }
+    if (!paths.length) {
+      console.error("Specify a tracked file. Usage: vh git rm --cached <file>");
+      process.exitCode = 1;
+      return;
+    }
+
+    const result = await gitCommandService.gitRmCached(paths, selected);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  /** Moves a tracked path using explicit arguments or terminal prompts. */
+  async gitMv(
+    source: string | undefined,
+    destination: string | undefined,
+    options: { json?: boolean },
+  ): Promise<void> {
+    if (!options.json && process.stdin.isTTY && process.stdout.isTTY) {
+      if (source === undefined) {
+        source = await this.selectGitFile();
+        if (source === undefined) return;
+      }
+      if (destination === undefined) {
+        destination = await prompt.input({
+          message: "Destination path (relative to the current directory)",
+          placeholder: "src/new-name.ts",
+          validate: (value) => value ? undefined : "Enter a destination path.",
+        });
+      }
+    }
+    if (!source || !destination) {
+      console.error("Specify a source and destination. Usage: vh git mv <old> <new>");
+      process.exitCode = 1;
+      return;
+    }
+
+    const result = await gitCommandService.gitMv(source, destination);
+    await this.printGitDisplayResult(result, options);
   }
 
   /** Records a commit with direct flags or terminal selections. */
@@ -442,10 +506,9 @@ class GitCommandController {
         required: false,
       });
       flags = Object.fromEntries(selection.map((flag) => [flag, true]));
-      if (flags.amend && !await prompt.confirm({
-        message: "Replace the current commit?",
-        initialValue: false,
-      })) return;
+      if (flags.amend) {
+        await prompt.confirm({ message: "Replace the current commit?", initialValue: false });
+      }
     }
 
     if (message === undefined && interactive && !options.amend) {
@@ -488,9 +551,124 @@ class GitCommandController {
     await output.autoPrint(result, options);
   }
 
-  async gitBranch(options: CommandOptions) {
-    const result = await gitCommandService.gitBranch();
-    await output.autoPrint(result, options);
+  /** Lists branches or deletes a local branch selected in the terminal. */
+  async gitBranch(
+    branch: string | undefined,
+    options: { all?: boolean; verbose: number; delete?: boolean; forceDelete?: boolean; json?: boolean },
+  ): Promise<void> {
+    let { all, verbose, forceDelete } = options;
+    let remove = options.delete || forceDelete;
+    if ((options.delete && forceDelete) || (remove && (all || verbose)) || (branch !== undefined && !remove)) {
+      console.error("Use listing flags or a single deletion flag with a branch name.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    if (!remove && !all && !verbose) {
+      const mode = interactive ? await prompt.select<"all" | "verbose" | "delete" | "forceDelete">({
+        message: "Choose a branch operation",
+        options: [
+          { value: "all", label: "-a", hint: "List local and remote-tracking branches" },
+          { value: "verbose", label: "-vv", hint: "Show upstream tracking" },
+          { value: "delete", label: "-d", hint: "Delete a merged local branch" },
+          { value: "forceDelete", label: "-D", hint: "Delete even if unmerged" },
+        ],
+        initialValue: "all",
+      }) : "all";
+      all = mode === "all";
+      verbose = mode === "verbose" ? 2 : 0;
+      forceDelete = mode === "forceDelete";
+      remove = mode === "delete" || forceDelete;
+    }
+
+    if (remove) {
+      await this.deleteGitBranch(branch, Boolean(forceDelete), Boolean(interactive), options);
+      return;
+    }
+
+    const args: string[] = [];
+    if (all) args.push("--all");
+    if (verbose) args.push(verbose > 1 ? "-vv" : "-v");
+    await this.printGitDisplayResult(await gitCommandService.gitBranch(args, options.json), options);
+  }
+
+  private async deleteGitBranch(
+    branch: string | undefined,
+    force: boolean,
+    interactive: boolean,
+    options: { json?: boolean },
+  ): Promise<void> {
+    if (branch === undefined && interactive) {
+      const branches = await gitCommandService.listLocalBranches();
+      if (!Array.isArray(branches)) {
+        await this.printGitDisplayResult(branches, options);
+        return;
+      }
+      const choices = branches.filter(({ current }) => !current);
+      if (!choices.length) {
+        await output.info("No other local branches to delete.");
+        return;
+      }
+      branch = await prompt.autocomplete({
+        message: "Select a local branch to delete",
+        placeholder: "Search branches",
+        options: choices.map(({ name }) => ({ value: name, label: name })),
+      });
+      await prompt.confirm({
+        message: `${force ? "Force-delete" : "Delete"} branch "${branch}"?`,
+        initialValue: false,
+      });
+    }
+
+    if (branch === undefined) {
+      console.error("Specify a local branch to delete.");
+      process.exitCode = 1;
+      return;
+    }
+    const result = await gitCommandService.gitBranch([force ? "-D" : "-d", "--", branch], options.json);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  /** Switches directly or lets the user search local branches and create one. */
+  async gitSwitch(
+    branch: string | undefined,
+    options: { create?: string; json?: boolean },
+  ): Promise<void> {
+    let create = options.create;
+    if (branch === undefined && create === undefined &&
+        !options.json && process.stdin.isTTY && process.stdout.isTTY) {
+      const branches = await gitCommandService.listLocalBranches();
+      if (!Array.isArray(branches)) {
+        await this.printGitDisplayResult(branches, options);
+        return;
+      }
+
+      const selection = await prompt.autocomplete<string>({
+        message: "Select a branch to switch to",
+        placeholder: "Search branches",
+        options: [
+          { value: "", label: "Create a new branch (-c)" },
+          ...branches.map(({ name, current }) => ({ value: name, label: name, hint: current ? "Current" : undefined })),
+        ],
+      });
+      if (selection) {
+        branch = selection;
+      } else {
+        create = (await prompt.input({
+          message: "New branch name",
+          placeholder: "feature/login",
+          validate: (value) => value?.trim() ? undefined : "Enter a branch name.",
+        })).trim();
+      }
+    }
+    if (branch === undefined && create === undefined) {
+      console.error("Specify a branch to switch to or use -c <branch>.");
+      process.exitCode = 1;
+      return;
+    }
+
+    await this.printGitDisplayResult(await gitCommandService.gitSwitch(branch, create), options);
   }
 
   // combined controllers

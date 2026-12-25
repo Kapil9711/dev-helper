@@ -3,9 +3,6 @@ import { gitHelper } from "../../shared/helpers/gitParsers/parser.controller.ts"
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { exec, ExecResult } from "../../shared/helpers/shell/exec.ts";
-import Enquirer from "enquirer";
-
-const enquirer = new Enquirer();
 
 /** Status options supported by the CLI. */
 export type GitStatusFlag = "--short" | "--branch" | "--ignored";
@@ -236,16 +233,11 @@ class GitCommandServices {
 
     // if not auto ask for confirmation
     if (!auto) {
-      const confirmed = await prompt.confirm({
+      await prompt.confirm({
         message: selectAll
           ? "Stage all changes?"
           : `Stage "${files.join(", ")}"?`,
       });
-
-      if (!confirmed) {
-        result.stderr = "Operation is canceled, exit...";
-        return result;
-      }
     }
 
     result = await exec("git", {
@@ -258,6 +250,17 @@ class GitCommandServices {
       return result;
     }
     return result;
+  }
+
+  /** Removes paths from the index and preserves their working-tree files. */
+  async gitRmCached(paths: string[], literal: boolean): Promise<ExecResult> {
+    const args = literal ? ["--literal-pathspecs", "rm"] : ["rm"];
+    return exec("git", { args: [...args, "--cached", "--", ...paths] });
+  }
+
+  /** Moves a tracked path and stages the move, returning Git's result. */
+  async gitMv(source: string, destination: string): Promise<ExecResult> {
+    return exec("git", { args: ["mv", "--", source, destination] });
   }
 
   /**
@@ -504,28 +507,16 @@ class GitCommandServices {
       .map((branch) => branch.name);
     const branchNames = branchList.map((branch) => branch.name);
 
-    const { branch }: any = await enquirer.prompt({
-      type: "autocomplete",
-      name: "branch",
+    const selectedBranch = await prompt.autocomplete({
       message: "Select branch",
-      choices: ["create-new-branch", ...branchNames],
+      placeholder: "Search branches",
+      options: [
+        { value: "create-new-branch", label: "Create new branch" },
+        ...branchNames.map((name) => ({ value: name, label: name })),
+      ],
     });
 
-    if (!branch) {
-      result.stderr = "select a valid branch";
-      return result;
-    }
-
-    const selectedBranch = branch;
-
-    const confirmed = await prompt.confirm({
-      message: `confirm selection ${selectedBranch}`,
-    });
-
-    if (!confirmed) {
-      result.stderr = "Operation is canceled, exit...";
-      return result;
-    }
+    await prompt.confirm({ message: `Confirm selection ${selectedBranch}?` });
 
     const remotes = await gitHelper.getRemotes();
     const remote = remotes?.[0];
@@ -539,7 +530,7 @@ class GitCommandServices {
       }
       await output.info("local branch  not exist");
       await output.info("creating local branch and start tracking");
-      return await exec(`git checkout --track ${branch}`);
+      return await exec("git", { args: ["checkout", "--track", "--", selectedBranch] });
     }
     // if local branch selected direclty checkout
     if (selectedBranch != "create-new-branch") {
@@ -559,37 +550,30 @@ class GitCommandServices {
     return await exec(`${command} -b '${userInput}'`);
   }
 
-  async gitBranch(): Promise<ExecResult> {
-    const isGitRepo = await gitHelper.isRepository();
+  /** Lists local branch names and marks the branch checked out in this worktree. */
+  async listLocalBranches(): Promise<{ name: string; current: boolean }[] | ExecResult> {
+    const result = await exec("git", {
+      args: ["for-each-ref", "--format=%(HEAD)%(refname:strip=2)", "refs/heads/"],
+      preserveStdout: true,
+    });
+    if (!result.success) return result;
+    return result.stdout.split("\n").filter(Boolean).map((line) => ({
+      name: line.slice(1),
+      current: line.startsWith("*"),
+    }));
+  }
 
-    const command = "git checkout";
+  /** Runs a native branch listing or deletion and optionally captures the result. */
+  async gitBranch(args: string[], capture = false): Promise<ExecResult | number> {
+    return this.runDisplayCommand(["branch", ...args], capture);
+  }
 
-    let result = {
-      stdout: "",
-      stderr: "",
-      durationMs: 0,
-      success: false,
-      command: command,
-    };
-    if (!isGitRepo) {
-      result.stderr = "Not a git repository";
-      return result;
-    }
-
-    const status = await gitHelper.getStatus();
-
-    const branchList = await gitHelper.getBranches("all");
-    const branchNames = branchList.map((branch) => branch.name);
-
-    for (let name of branchNames) {
-      const isCurrent = status.currentBranch.current == name;
-      await output.info(`${name} ${isCurrent ? " *" : ""}`, 8);
-    }
-
-    result.success = true;
-    result.stdout = "Branch listed successfully";
-
-    return result;
+  /** Switches branches, optionally creating a branch at the supplied starting point. */
+  async gitSwitch(branch?: string, create?: string): Promise<ExecResult> {
+    const args = ["switch"];
+    if (create !== undefined) args.push("--create=" + create);
+    if (branch !== undefined) args.push("--", branch);
+    return exec("git", { args });
   }
 
   // small helpers

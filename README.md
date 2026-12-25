@@ -106,5 +106,39 @@ You can pass options directly, for example `vh git commit -m "Update docs"`,
 the current message unless you supply a replacement. Non-interactive runs
 require a message for new commits.
 
+## Git rm and mv
+
+Run `vh git rm` in a terminal to search or browse for a tracked file, then
+confirm to remove it from the index while keeping it on disk. To untrack a file
+directly, run `vh git rm --cached "file name.txt"`.
+
+Run `vh git mv` to pick a tracked source file and enter a destination relative
+to the current directory. Git moves the file and stages the change. Pass both
+paths directly to skip the prompts, for example
+`vh git mv "old name.txt" "new name.txt"`.
+
+## Git switch and branch
+
+Run `vh git switch` to search local branches or create a new one. Direct
+commands skip the picker, for example `vh git switch main` and
+`vh git switch -c feature/login`.
+
+Run `vh git branch` in a terminal to choose a listing or deletion mode.
+`vh git branch -a` lists local and remote-tracking branches, and
+`vh git branch -vv` shows local branches with upstream details. Combine them
+with `vh git branch -a -vv`.
+
+Use `vh git branch -d feature/login` for Git's merged-branch deletion check or
+`vh git branch -D feature/login` to force-delete an unmerged local branch.
+Omit the branch in a terminal to search for it and confirm deletion.
+Non-interactive runs without flags list all branches.
+
+## Exiting interactive commands
+
+Choose **Exit** in a picker, or press **Esc** or **Ctrl+C** at any VH prompt.
+In a multiselect, toggle **Exit** with **Space** and press **Enter**. At a
+confirmation, choose **No / Exit** to decline. Git's own patch prompt uses
+`q` to stop staging further hunks.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.
