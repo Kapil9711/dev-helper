@@ -3,7 +3,7 @@ import chalk from "chalk";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { prepareBranchReplacement, replaceBranchHistory } from "./git-history.service.ts";
-import { gitCommandService, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitRebaseMode, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -75,6 +75,7 @@ class GitCommandController {
     this.gitBranch = this.gitBranch.bind(this);
     this.gitSwitch = this.gitSwitch.bind(this);
     this.gitMerge = this.gitMerge.bind(this);
+    this.gitRebase = this.gitRebase.bind(this);
   }
 
   /**
@@ -319,7 +320,7 @@ class GitCommandController {
     }
   }
 
-  private async selectRevision(): Promise<string | undefined> {
+  private async selectRevision(message = "Select a commit or revision"): Promise<string | undefined> {
     const commits = await gitCommandService.listRecentCommits();
     if (!Array.isArray(commits)) {
       await this.printGitDisplayResult(commits, {});
@@ -335,7 +336,7 @@ class GitCommandController {
     // Keep commit metadata on a single terminal line without control sequences.
     const clean = (value: string) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
     const revision = await prompt.select<string>({
-      message: "Select a commit or revision",
+      message,
       options: [
         ...commits.map(({ hash, shortHash, subject, author, date }) => ({
           value: hash,
@@ -739,7 +740,10 @@ class GitCommandController {
       if (mode === "abort") {
         await prompt.confirm({ message: "Abort the current merge?", initialValue: false });
       } else {
-        branch = await this.selectMergeBranch(options, replaceHistory);
+        branch = await this.selectIntegrationBranch(
+          replaceHistory ? "Select the source branch" : "Select a branch to merge",
+          options,
+        );
         if (branch === undefined) return;
       }
     }
@@ -785,7 +789,7 @@ class GitCommandController {
     await this.printGitDisplayResult(await replaceBranchHistory(plan), options);
   }
 
-  private async selectMergeBranch(options: { json?: boolean }, replaceHistory: boolean): Promise<string | undefined> {
+  private async selectIntegrationBranch(message: string, options: { json?: boolean }): Promise<string | undefined> {
     const branches = await gitCommandService.listBranchChoices(true);
     if (!Array.isArray(branches)) {
       await this.printGitDisplayResult(branches, options);
@@ -794,12 +798,12 @@ class GitCommandController {
 
     const choices = branches.filter(({ current }) => !current);
     if (!choices.length) {
-      await output.info("No other local or remote-tracking branches to merge.");
+      await output.info("No other local or remote-tracking branches found.");
       return;
     }
 
     return prompt.autocomplete({
-      message: replaceHistory ? "Select the source branch" : "Select a branch to merge",
+      message,
       placeholder: "Search branches",
       options: choices.map(({ ref, name, remote }) => ({
         value: ref,
@@ -807,6 +811,56 @@ class GitCommandController {
         hint: remote ? "Remote-tracking" : "Local",
       })),
     });
+  }
+
+  /** Selects a rebase operation and hands control to Git for editing or conflicts. */
+  async gitRebase(
+    upstream: string | undefined,
+    options: { interactive?: boolean; continue?: boolean; abort?: boolean; json?: boolean },
+  ): Promise<void> {
+    if ((options.continue || options.abort) &&
+        (upstream !== undefined || options.interactive || (options.continue && options.abort))) {
+      console.error("Use --continue or --abort separately from an upstream and other rebase flags.");
+      process.exitCode = 1;
+      return;
+    }
+    if (options.json && (options.interactive || options.continue)) {
+      console.error("Run --interactive and --continue without --json so Git can open its editor.");
+      process.exitCode = 1;
+      return;
+    }
+
+    let mode: GitRebaseMode = options.abort ? "abort" : options.continue ? "continue" : options.interactive ? "interactive" : "rebase";
+    const terminal = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    if (upstream === undefined && terminal && (mode === "rebase" || mode === "interactive")) {
+      if (mode === "rebase") {
+        mode = await prompt.select<GitRebaseMode>({
+          message: "Choose a rebase operation",
+          options: [
+            { value: "rebase", label: "Rebase onto a branch" },
+            { value: "interactive", label: "-i, --interactive", hint: "Edit the commit todo list" },
+            { value: "continue", label: "--continue", hint: "Resume a paused rebase" },
+            { value: "abort", label: "--abort", hint: "Abort the current rebase" },
+          ],
+          initialValue: "rebase",
+        });
+      }
+      if (mode === "abort") {
+        await prompt.confirm({ message: "Abort the current rebase?", initialValue: false });
+      } else if (mode !== "continue") {
+        upstream = mode === "interactive"
+          ? await this.selectRevision("Select the base commit (replay the commits after it)")
+          : await this.selectIntegrationBranch("Select a branch to rebase onto", options);
+        if (upstream === undefined) return;
+      }
+    }
+
+    if ((mode === "rebase" || mode === "interactive") && !upstream) {
+      console.error("Specify a branch or base revision. Usage: vh git rebase [options] <upstream>");
+      process.exitCode = 1;
+      return;
+    }
+    await this.printGitDisplayResult(await gitCommandService.gitRebase(mode, upstream, options.json), options);
   }
 
   // combined controllers

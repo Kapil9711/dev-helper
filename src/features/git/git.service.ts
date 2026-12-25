@@ -37,6 +37,9 @@ export type GitCommitFlags = {
 /** The supported native Git merge modes. */
 export type GitMergeMode = "merge" | "no-ff" | "squash" | "abort";
 
+/** The supported native Git rebase operations. */
+export type GitRebaseMode = "rebase" | "interactive" | "continue" | "abort";
+
 /** Diff options supported by the CLI. */
 export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
 
@@ -620,6 +623,18 @@ class GitCommandServices {
     if (allowUnrelatedHistories) args.push("--allow-unrelated-histories");
     if (capture) args.push("--no-edit");
     if (branch !== undefined) args.push("--", branch);
+    return this.runDisplayCommand(args, capture);
+  }
+
+  /** Replays commits or resumes or aborts the active rebase using native Git. */
+  async gitRebase(
+    mode: GitRebaseMode,
+    upstream: string | undefined,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["rebase"];
+    if (mode !== "rebase") args.push(`--${mode}`);
+    if (upstream !== undefined) args.push("--", upstream);
     return this.runDisplayCommand(args, capture);
   }
 

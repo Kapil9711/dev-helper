@@ -29,6 +29,7 @@ class GitCommandRouter {
     this.gitBranch();
     this.gitSwitch();
     this.gitMerge();
+    this.gitRebase();
   }
   private gitInit() {
     this.git
@@ -210,6 +211,18 @@ class GitCommandRouter {
       .action(gitCommandController.gitMerge);
   }
 
+
+  private gitRebase() {
+    this.git
+      .command("rebase")
+      .description("Replay commits onto another branch or revision")
+      .argument("[upstream]", "Branch or base revision")
+      .option("-i, --interactive", "Edit the todo list before replaying commits")
+      .option("--continue", "Continue a paused rebase")
+      .option("--abort", "Abort the current rebase")
+      .option("-j, --json", "Capture output for standard rebase or abort")
+      .action(gitCommandController.gitRebase);
+  }
 
   // auto routes
   private gitCommitWithAdd() {

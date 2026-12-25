@@ -169,5 +169,19 @@ Pass a branch or `--abort` directly to skip the menu, for example
 combined changes, then run `vh git commit` to record them. With `--json`, Git
 uses its default merge message without opening an editor.
 
+## Git rebase
+
+Run `vh git rebase` in a terminal to choose a standard rebase, interactive
+rebase, continue, or abort. For a standard rebase, pick a local or
+remote-tracking branch. For `-i`, choose the base commit and Git opens its todo
+editor for the commits after that base.
+
+Pass arguments directly to skip the picker. For example, `vh git rebase main`
+replays your current branch's commits on top of `main`, and
+`vh git rebase -i HEAD~3` opens the todo list for the commits after `HEAD~3`.
+After resolving and staging conflicts, use `vh git rebase --continue`. Use
+`vh git rebase --abort` to abandon the active rebase. Interactive rebase and
+continue use Git's editor and require running without `--json`.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.
