@@ -16,6 +16,15 @@ export type GitCommitSummary = {
   date: string;
 };
 
+/** Local or remote-tracking branch shown in a branch picker. */
+type GitBranchChoice = {
+  name: string;
+  ref: string;
+  upstream: string;
+  current: boolean;
+  remote: boolean;
+};
+
 /** Git commit switches supported by the CLI. */
 export type GitCommitFlags = {
   all?: boolean;
@@ -23,6 +32,9 @@ export type GitCommitFlags = {
   allowEmpty?: boolean;
   gpgSign?: boolean;
 };
+
+/** The supported native Git merge modes. */
+export type GitMergeMode = "merge" | "no-ff" | "squash" | "abort";
 
 /** Diff options supported by the CLI. */
 export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
@@ -550,17 +562,25 @@ class GitCommandServices {
     return await exec(`${command} -b '${userInput}'`);
   }
 
-  /** Lists local branch names and marks the branch checked out in this worktree. */
-  async listLocalBranches(): Promise<{ name: string; current: boolean }[] | ExecResult> {
+  /** Lists branches for a picker, optionally including remote-tracking refs. */
+  async listBranchChoices(includeRemotes = false): Promise<GitBranchChoice[] | ExecResult> {
+    const refs = ["refs/heads/"];
+    if (includeRemotes) refs.push("refs/remotes/");
     const result = await exec("git", {
-      args: ["for-each-ref", "--format=%(HEAD)%(refname:strip=2)", "refs/heads/"],
+      args: ["for-each-ref", "--format=%(HEAD)%09%(refname)%09%(upstream)%09%(symref)", ...refs],
       preserveStdout: true,
     });
     if (!result.success) return result;
-    return result.stdout.split("\n").filter(Boolean).map((line) => ({
-      name: line.slice(1),
-      current: line.startsWith("*"),
-    }));
+
+    const branches: GitBranchChoice[] = [];
+    for (const line of result.stdout.split("\n").filter(Boolean)) {
+      const [head, ref, upstream, symbolicTarget] = line.split("\t");
+      if (symbolicTarget) continue;
+      const remote = ref.startsWith("refs/remotes/");
+      const name = ref.slice(remote ? "refs/remotes/".length : "refs/heads/".length);
+      branches.push({ name, ref, upstream, current: head === "*", remote });
+    }
+    return branches;
   }
 
   /** Runs a native branch listing or deletion and optionally captures the result. */
@@ -568,12 +588,28 @@ class GitCommandServices {
     return this.runDisplayCommand(["branch", ...args], capture);
   }
 
-  /** Switches branches, optionally creating a branch at the supplied starting point. */
-  async gitSwitch(branch?: string, create?: string): Promise<ExecResult> {
+  /** Switches branches, optionally creating or tracking from a starting point. */
+  async gitSwitch(branch?: string, create?: string, track = false): Promise<ExecResult> {
     const args = ["switch"];
+    if (track) args.push("--track");
     if (create !== undefined) args.push("--create=" + create);
     if (branch !== undefined) args.push("--", branch);
     return exec("git", { args });
+  }
+
+  /** Runs a native merge or abort, optionally capturing command output. */
+  async gitMerge(
+    mode: GitMergeMode,
+    branch: string | undefined,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["merge"];
+    if (mode === "abort") return this.runDisplayCommand([...args, "--abort"], capture);
+
+    if (mode !== "merge") args.push(`--${mode}`);
+    if (capture) args.push("--no-edit");
+    if (branch !== undefined) args.push("--", branch);
+    return this.runDisplayCommand(args, capture);
   }
 
   // small helpers

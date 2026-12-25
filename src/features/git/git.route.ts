@@ -28,6 +28,7 @@ class GitCommandRouter {
     this.gitCheckoutWithCommitAndAdd();
     this.gitBranch();
     this.gitSwitch();
+    this.gitMerge();
   }
   private gitInit() {
     this.git
@@ -192,6 +193,19 @@ class GitCommandRouter {
       .option("-j, --json")
       .action(gitCommandController.gitSwitch);
   }
+
+  private gitMerge() {
+    this.git
+      .command("merge")
+      .description("Integrate changes from another branch")
+      .argument("[branch]", "Branch or revision to merge")
+      .option("--no-ff", "Create a merge commit even when a fast-forward is possible")
+      .option("--squash", "Stage the combined changes without committing")
+      .option("--abort", "Abort the current merge")
+      .option("-j, --json")
+      .action(gitCommandController.gitMerge);
+  }
+
 
   // auto routes
   private gitCommitWithAdd() {

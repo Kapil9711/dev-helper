@@ -119,7 +119,10 @@ paths directly to skip the prompts, for example
 
 ## Git switch and branch
 
-Run `vh git switch` to search local branches or create a new one. Direct
+Run `vh git switch` to search local and remote-tracking branches or create a
+new branch. Selecting a remote-tracking branch such as `origin/feature/login`
+switches to a local branch that already tracks it, or creates one through Git.
+The picker uses refs already available locally. Direct
 commands skip the picker, for example `vh git switch main` and
 `vh git switch -c feature/login`.
 
@@ -139,6 +142,18 @@ Choose **Exit** in a picker, or press **Esc** or **Ctrl+C** at any VH prompt.
 In a multiselect, toggle **Exit** with **Space** and press **Enter**. At a
 confirmation, choose **No / Exit** to decline. Git's own patch prompt uses
 `q` to stop staging further hunks.
+
+## Git merge
+
+Run `vh git merge` to choose standard merge, `--no-ff`, `--squash`, or
+`--abort`. For a merge, search for the local or remote-tracking branch to
+integrate into your current branch. The abort option asks for confirmation.
+
+Pass a branch or `--abort` directly to skip the menu, for example
+`vh git merge feature/login`, `vh git merge --no-ff feature/login`, or
+`vh git merge --abort`. Use `vh git merge --squash feature/login` to stage the
+combined changes, then run `vh git commit` to record them. With `--json`, Git
+uses its default merge message without opening an editor.
 
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

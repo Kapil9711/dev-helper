@@ -2,7 +2,7 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
-import { gitCommandService, type GitCommitFlags, type GitDiffFlag, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitCommitFlags, type GitDiffFlag, type GitMergeMode, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -63,6 +63,7 @@ class GitCommandController {
       this.gitCheckoutWithCommitAndAdd.bind(this);
     this.gitBranch = this.gitBranch.bind(this);
     this.gitSwitch = this.gitSwitch.bind(this);
+    this.gitMerge = this.gitMerge.bind(this);
   }
 
   /**
@@ -600,7 +601,7 @@ class GitCommandController {
     options: { json?: boolean },
   ): Promise<void> {
     if (branch === undefined && interactive) {
-      const branches = await gitCommandService.listLocalBranches();
+      const branches = await gitCommandService.listBranchChoices();
       if (!Array.isArray(branches)) {
         await this.printGitDisplayResult(branches, options);
         return;
@@ -630,15 +631,16 @@ class GitCommandController {
     await this.printGitDisplayResult(result, options);
   }
 
-  /** Switches directly or lets the user search local branches and create one. */
+  /** Switches directly or lets the user search local and remote-tracking branches. */
   async gitSwitch(
     branch: string | undefined,
     options: { create?: string; json?: boolean },
   ): Promise<void> {
     let create = options.create;
+    let track = false;
     if (branch === undefined && create === undefined &&
         !options.json && process.stdin.isTTY && process.stdout.isTTY) {
-      const branches = await gitCommandService.listLocalBranches();
+      const branches = await gitCommandService.listBranchChoices(true);
       if (!Array.isArray(branches)) {
         await this.printGitDisplayResult(branches, options);
         return;
@@ -649,11 +651,21 @@ class GitCommandController {
         placeholder: "Search branches",
         options: [
           { value: "", label: "Create a new branch (-c)" },
-          ...branches.map(({ name, current }) => ({ value: name, label: name, hint: current ? "Current" : undefined })),
+          ...branches.map(({ ref, name, current, remote }) => ({
+            value: ref,
+            label: name,
+            hint: remote ? "Remote-tracking" : current ? "Current" : "Local",
+          })),
         ],
       });
-      if (selection) {
-        branch = selection;
+      const selectedBranch = branches.find(({ ref }) => ref === selection);
+      if (selectedBranch?.remote) {
+        const trackingBranches = branches.filter(({ remote, upstream }) => !remote && upstream === selectedBranch.ref);
+        const local = trackingBranches.find(({ current }) => current) ?? trackingBranches[0];
+        branch = local?.name ?? selectedBranch.ref;
+        track = local === undefined;
+      } else if (selectedBranch) {
+        branch = selectedBranch.name;
       } else {
         create = (await prompt.input({
           message: "New branch name",
@@ -668,7 +680,75 @@ class GitCommandController {
       return;
     }
 
-    await this.printGitDisplayResult(await gitCommandService.gitSwitch(branch, create), options);
+    await this.printGitDisplayResult(await gitCommandService.gitSwitch(branch, create, track), options);
+  }
+
+  /** Integrates an explicit revision or prompts for a merge mode and branch. */
+  async gitMerge(
+    branch: string | undefined,
+    options: { ff?: boolean; squash?: boolean; abort?: boolean; json?: boolean },
+  ): Promise<void> {
+    const noFastForward = options.ff === false;
+    if ((options.abort && (branch !== undefined || options.squash || noFastForward)) ||
+        (options.squash && noFastForward)) {
+      console.error("Use --abort on its own, or choose one of --no-ff and --squash.");
+      process.exitCode = 1;
+      return;
+    }
+
+    let mode: GitMergeMode = options.abort ? "abort" : options.squash ? "squash" : noFastForward ? "no-ff" : "merge";
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    if (branch === undefined && interactive && mode !== "abort") {
+      if (mode === "merge") {
+        mode = await prompt.select<GitMergeMode>({
+          message: "Choose a merge operation",
+          options: [
+            { value: "merge", label: "Merge a branch", hint: "Fast-forward when possible" },
+            { value: "no-ff", label: "--no-ff", hint: "Create a merge commit" },
+            { value: "squash", label: "--squash", hint: "Stage combined changes without committing" },
+            { value: "abort", label: "--abort", hint: "Abort the current merge" },
+          ],
+          initialValue: "merge",
+        });
+      }
+      if (mode === "abort") {
+        await prompt.confirm({ message: "Abort the current merge?", initialValue: false });
+      } else {
+        branch = await this.selectMergeBranch(options);
+        if (branch === undefined) return;
+      }
+    }
+
+    if (mode !== "abort" && !branch) {
+      console.error("Specify a branch or revision to merge. Usage: vh git merge [options] <branch>");
+      process.exitCode = 1;
+      return;
+    }
+    await this.printGitDisplayResult(await gitCommandService.gitMerge(mode, branch, options.json), options);
+  }
+
+  private async selectMergeBranch(options: { json?: boolean }): Promise<string | undefined> {
+    const branches = await gitCommandService.listBranchChoices(true);
+    if (!Array.isArray(branches)) {
+      await this.printGitDisplayResult(branches, options);
+      return;
+    }
+
+    const choices = branches.filter(({ current }) => !current);
+    if (!choices.length) {
+      await output.info("No other local or remote-tracking branches to merge.");
+      return;
+    }
+
+    return prompt.autocomplete({
+      message: "Select a branch to merge",
+      placeholder: "Search branches",
+      options: choices.map(({ ref, name, remote }) => ({
+        value: ref,
+        label: name,
+        hint: remote ? "Remote-tracking" : "Local",
+      })),
+    });
   }
 
   // combined controllers

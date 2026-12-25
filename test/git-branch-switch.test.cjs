@@ -59,3 +59,43 @@ test("branch lists tracking details and distinguishes safe and force deletion", 
   assert.notEqual(vh("branch", "-a", "-D", "main").status, 0);
   assert.notEqual(vh("switch", "-c", "bad name").status, 0);
 });
+
+test("remote picker lists tracking refs, omits aliases, and can create a tracked branch", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "vh-git-remote-switch-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const run = (command, args) => {
+    const result = spawnSync(command, args, {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+      timeout: 10000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const git = (...args) => run("git", args);
+
+  git("init", "-q", "-b", "main");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "base");
+  git("remote", "add", "origin", ".");
+  git("update-ref", "refs/remotes/origin/feature/remote", "HEAD");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feature/remote");
+
+  const service = resolve(__dirname, "../dist/features/git/git.service.js");
+  const call = (expression) => JSON.parse(run(process.execPath, ["-e", `
+    const { gitCommandService } = require(process.argv[1]);
+    ${expression}.then(result => console.log(JSON.stringify(result)));
+  `, service]));
+
+  const branches = call("gitCommandService.listBranchChoices(true)");
+  assert.deepEqual(branches.map(({ name, remote }) => [name, remote]), [
+    ["main", false],
+    ["origin/feature/remote", true],
+  ]);
+  assert.deepEqual(call("gitCommandService.listBranchChoices()").map(({ name }) => name), ["main"]);
+
+  const result = call('gitCommandService.gitSwitch("refs/remotes/origin/feature/remote", undefined, true)');
+  assert.equal(result.success, true, result.stderr);
+  assert.equal(git("branch", "--show-current"), "feature/remote");
+  assert.equal(git("rev-parse", "--abbrev-ref", "@{upstream}"), "origin/feature/remote");
+});
