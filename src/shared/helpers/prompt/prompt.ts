@@ -1,4 +1,6 @@
 import {
+  autocomplete,
+  type AutocompleteOptions,
   cancel,
   confirm,
   isCancel,
@@ -44,6 +46,17 @@ class Prompt {
 
       this.handleCancel(value);
 
+      return value as T;
+    } catch (error) {
+      return this.handleError(error);
+    }
+  }
+
+  /** Filters choices by typed text and returns the selected value. */
+  async autocomplete<T>(options: AutocompleteOptions<T>): Promise<T> {
+    try {
+      const value = await autocomplete(options);
+      this.handleCancel(value);
       return value as T;
     } catch (error) {
       return this.handleError(error);

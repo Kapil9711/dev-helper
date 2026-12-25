@@ -1,7 +1,8 @@
+import { join } from "node:path";
 import chalk from "chalk";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
-import { gitCommandService, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitDiffFlag, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -10,11 +11,43 @@ export type CommandOptions = {
   newBranch: boolean;
 };
 
+type GitLogOptions = {
+  oneline?: boolean;
+  graph?: boolean;
+  decorate?: boolean;
+  maxCount?: string;
+  author?: string;
+  since?: string;
+  json?: boolean;
+};
+
+const logToggles = [
+  { value: "oneline", label: "--oneline", hint: "One line per commit" },
+  { value: "graph", label: "--graph", hint: "Commit graph" },
+  { value: "decorate", label: "--decorate", hint: "Branch and tag names" },
+] as const;
+
+const logFilters = [
+  { value: "maxCount", label: "-n", flag: "--max-count", message: "Number of commits", placeholder: "10" },
+  { value: "author", label: "--author", flag: "--author", message: "Author pattern", placeholder: "Name or email" },
+  { value: "since", label: "--since", flag: "--since", message: "Since date", placeholder: "2 weeks ago" },
+] as const;
+
+function validateLogCount(value: string): string | undefined {
+  if (!/^\d+$/.test(value) || Number(value) > 2147483647) {
+    return "Enter a whole number from 0 to 2147483647.";
+  }
+}
+
 /** Routes Git CLI actions to the service and formats their results. */
 class GitCommandController {
   constructor() {
     this.gitInit = this.gitInit.bind(this);
     this.gitStatus = this.gitStatus.bind(this);
+    this.gitDiff = this.gitDiff.bind(this);
+    this.gitLog = this.gitLog.bind(this);
+    this.gitShow = this.gitShow.bind(this);
+    this.gitBlame = this.gitBlame.bind(this);
     this.gitAdd = this.gitAdd.bind(this);
     this.gitCommit = this.gitCommit.bind(this);
     this.gitPush = this.gitPush.bind(this);
@@ -71,9 +104,320 @@ class GitCommandController {
     await output.autoPrint(result, options);
   }
 
-  async gitAdd(options: CommandOptions) {
-    const result = await gitCommandService.gitAdd();
+  /** Shows Git diff using explicit arguments or interactive selections. */
+  async gitDiff(
+    commit: string | undefined,
+    options: { staged?: boolean; stat?: boolean; wordDiff?: boolean; json?: boolean },
+  ): Promise<void> {
+    let flags: GitDiffFlag[] = [];
+    if (options.staged) flags.push("--staged");
+    if (options.stat) flags.push("--stat");
+    if (options.wordDiff) flags.push("--word-diff");
+
+    if (commit === undefined && !flags.length && !options.json &&
+        process.stdin.isTTY && process.stdout.isTTY) {
+      const selection = await prompt.multiselect<GitDiffFlag | "commit">({
+        message: "Select Git diff options",
+        options: [
+          { value: "--staged", label: "--staged / --cached", hint: "Staged changes" },
+          { value: "commit", label: "Compare against a commit" },
+          { value: "--stat", label: "--stat", hint: "Change summary" },
+          { value: "--word-diff", label: "--word-diff", hint: "Word-level changes" },
+        ],
+        required: false,
+      });
+      flags = selection.filter((value) => value !== "commit");
+      if (selection.includes("commit")) {
+        commit = await this.selectRevision();
+        if (commit === undefined) return;
+      }
+    }
+
+    const result = await gitCommandService.gitDiff(flags, commit, options.json);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  /** Shows commit history with explicit flags or interactive selections. */
+  async gitLog(options: GitLogOptions): Promise<void> {
+    const explicit = logToggles.some(({ value }) => options[value]) ||
+      logFilters.some(({ value }) => options[value] !== undefined);
+    const selected = !explicit && !options.json && process.stdin.isTTY && process.stdout.isTTY
+      ? await this.promptForLogOptions()
+      : options;
+
+    const countError = selected.maxCount === undefined
+      ? undefined
+      : validateLogCount(selected.maxCount);
+    if (countError) {
+      console.error(`Invalid commit count. ${countError}`);
+      process.exitCode = 1;
+      return;
+    }
+
+    const args: string[] = logToggles.filter(({ value }) => selected[value]).map(({ label }) => label);
+    for (const { value, flag } of logFilters) {
+      if (selected[value] !== undefined) args.push(`${flag}=${selected[value]}`);
+    }
+    const result = await gitCommandService.gitLog(args, options.json);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async promptForLogOptions(): Promise<GitLogOptions> {
+    const selection = await prompt.multiselect({
+      message: "Select Git log options",
+      options: [...logToggles, ...logFilters],
+      initialValues: ["oneline"],
+      required: false,
+    });
+
+    const options: GitLogOptions = {};
+    for (const { value } of logToggles) {
+      if (selection.includes(value)) options[value] = true;
+    }
+    for (const { value, message, placeholder } of logFilters) {
+      if (!selection.includes(value)) continue;
+      options[value] = (await prompt.input({
+        message,
+        placeholder,
+        validate: (input) => {
+          const trimmed = input?.trim() ?? "";
+          if (value === "maxCount") return validateLogCount(trimmed);
+          if (!trimmed) return "Enter a value.";
+        },
+      })).trim();
+    }
+    return options;
+  }
+
+  /** Shows a Git object using an explicit target or a terminal selection. */
+  async gitShow(
+    object: string | undefined,
+    options: { stat?: boolean; json?: boolean },
+  ): Promise<void> {
+    let stat = options.stat ?? false;
+    if (object === undefined && !stat && !options.json &&
+        process.stdin.isTTY && process.stdout.isTTY) {
+      const mode = await prompt.select<"commit" | "file" | "stat">({
+        message: "What would you like to show?",
+        options: [
+          { value: "commit", label: "Commit details", hint: "Message and patch" },
+          { value: "file", label: "File at a revision", hint: "commit:path" },
+          { value: "stat", label: "--stat", hint: "Per-file change summary" },
+        ],
+        initialValue: "commit",
+      });
+
+      const revision = await this.selectRevision();
+      if (revision === undefined) return;
+      object = revision;
+      stat = mode === "stat";
+      if (mode === "file") {
+        const path = await this.selectGitFile(revision);
+        if (path === undefined) return;
+        object = `${revision}:${path}`;
+      }
+    }
+
+    const result = await gitCommandService.gitShow(object, stat, options.json);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  /** Shows line attribution for an explicit file or terminal selections. */
+  async gitBlame(
+    file: string | undefined,
+    options: { L?: string; ignoreWhitespace?: boolean; json?: boolean },
+  ): Promise<void> {
+    let range = options.L;
+    let ignoreWhitespace = options.ignoreWhitespace ?? false;
+
+    if (file === undefined && !options.json && process.stdin.isTTY && process.stdout.isTTY) {
+      file = await this.selectGitFile();
+      if (file === undefined) return;
+      if (range === undefined && !ignoreWhitespace) {
+        const selection = await prompt.multiselect<"range" | "whitespace">({
+          message: "Select Git blame options",
+          options: [
+            { value: "range", label: "-L", hint: "Limit to a line range" },
+            { value: "whitespace", label: "-w", hint: "Ignore whitespace changes" },
+          ],
+          required: false,
+        });
+        ignoreWhitespace = selection.includes("whitespace");
+        if (selection.includes("range")) {
+          range = (await prompt.input({
+            message: "Line range",
+            placeholder: "5,12",
+            validate: (value) => value?.trim() ? undefined : "Enter a range such as 5,12.",
+          })).trim();
+        }
+      }
+    }
+
+    if (!file) {
+      console.error("A file path is required. Usage: vh git blame [-L <range>] [-w] <file>");
+      process.exitCode = 1;
+      return;
+    }
+    const result = await gitCommandService.gitBlame(file, range, ignoreWhitespace, options.json);
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async selectGitFile(revision?: string): Promise<string | undefined> {
+    const result = await gitCommandService.listFilePickerPaths(revision);
+    if (!("paths" in result)) {
+      await this.printGitDisplayResult(result, {});
+      return;
+    }
+    if (!result.paths.length) {
+      console.error(revision === undefined ? "No tracked files found." : "No files found at this revision.");
+      process.exitCode = 1;
+      return;
+    }
+
+    let folder = "";
+    while (true) {
+      const files = result.paths.filter((path) => path.startsWith(folder));
+      const folders = new Set<string>();
+      for (const path of files) {
+        const slash = path.indexOf("/", folder.length);
+        if (slash !== -1) folders.add(path.slice(0, slash + 1));
+      }
+
+      const safeLabel = (path: string) => JSON.stringify(path).slice(1, -1);
+      const selection = await prompt.autocomplete<string>({
+        message: folder ? `Select a file in ${safeLabel(folder)}` : "Select a file",
+        placeholder: "Search by file name or path",
+        options: [
+          ...(folder ? [{ value: "", label: "../", hint: "Parent folder" }] : []),
+          ...Array.from(folders, (path) => ({ value: path, label: safeLabel(path), hint: "Folder" })),
+          ...files.map((path) => ({ value: path, label: safeLabel(path) })),
+        ],
+      });
+
+      if (!selection) {
+        folder = folder.slice(0, folder.lastIndexOf("/", folder.length - 2) + 1);
+      } else if (selection.endsWith("/")) {
+        folder = selection;
+      } else {
+        return result.root ? join(result.root, selection) : selection;
+      }
+    }
+  }
+
+  private async selectRevision(): Promise<string | undefined> {
+    const commits = await gitCommandService.listRecentCommits();
+    if (!Array.isArray(commits)) {
+      await this.printGitDisplayResult(commits, {});
+      return;
+    }
+    if (!commits.length) {
+      console.error("No commits found in this repository.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const manual = "manual";
+    // Keep commit metadata on a single terminal line without control sequences.
+    const clean = (value: string) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+    const revision = await prompt.select<string>({
+      message: "Select a commit or revision",
+      options: [
+        ...commits.map(({ hash, shortHash, subject, author, date }) => ({
+          value: hash,
+          label: `${shortHash}  ${clean(author)}  ${date}  ${clean(subject)}`,
+        })),
+        { value: manual, label: "Enter a revision manually" },
+      ],
+    });
+
+    if (revision !== manual) return revision;
+    return (await prompt.input({
+      message: "Commit or revision",
+      placeholder: "HEAD",
+      defaultValue: "HEAD",
+    })).trim() || "HEAD";
+  }
+
+  private async printGitDisplayResult(
+    result: Awaited<ReturnType<typeof gitCommandService.gitLog>>,
+    options: { json?: boolean },
+  ): Promise<void> {
+    if (typeof result === "number") {
+      process.exitCode = result;
+      return;
+    }
+
+    if (!result.success) process.exitCode = 1;
     await output.autoPrint(result, options);
+  }
+
+  /** Stages explicit paths or opens the interactive staging menu. */
+  async gitAdd(
+    paths: string[],
+    options: { patch?: boolean; update?: boolean; force?: boolean; json?: boolean },
+  ): Promise<void> {
+    if (paths.length || options.patch || options.update || options.force) {
+      if (options.json && options.patch) {
+        console.error("--patch requires interactive output. Run it without --json.");
+        process.exitCode = 1;
+        return;
+      }
+      const result = await gitCommandService.stagePaths(paths, options);
+      await this.printGitDisplayResult(result, options);
+      return;
+    }
+
+    if (options.json || !process.stdin.isTTY || !process.stdout.isTTY) {
+      console.error("Specify a path or staging option. Usage: vh git add [options] <path>");
+      process.exitCode = 1;
+      return;
+    }
+
+    const mode = await prompt.select<"paths" | "patch" | "update" | "force">({
+      message: "How would you like to stage changes?",
+      options: [
+        { value: "paths", label: "Stage files or all changes (.)" },
+        { value: "patch", label: "-p, --patch", hint: "Choose individual hunks" },
+        { value: "update", label: "-u, --update", hint: "Tracked updates and deletions" },
+        { value: "force", label: "-f, --force", hint: "Choose ignored files" },
+      ],
+      initialValue: "paths",
+    });
+
+    if (mode === "force") {
+      await this.stageIgnoredFiles();
+      return;
+    }
+    if (mode === "update" &&
+        !await prompt.confirm({ message: "Stage all tracked updates and deletions?" })) return;
+
+    const result = mode === "paths"
+      ? await gitCommandService.gitAdd()
+      : await gitCommandService.stagePaths([], { [mode]: true });
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async stageIgnoredFiles(): Promise<void> {
+    const files = await gitCommandService.listIgnoredFiles();
+    if (!Array.isArray(files)) {
+      await this.printGitDisplayResult(files, {});
+      return;
+    }
+    if (!files.length) {
+      await output.info("No ignored files found.");
+      return;
+    }
+
+    const paths = await prompt.multiselect({
+      message: "Select ignored files to stage",
+      options: files.map((path) => ({ value: path, label: JSON.stringify(path).slice(1, -1) })),
+      required: false,
+    });
+    if (!paths.length || !await prompt.confirm({ message: "Force-stage the selected ignored files?", initialValue: false })) {
+      return;
+    }
+    const result = await gitCommandService.stagePaths(paths, { force: true }, true);
+    await this.printGitDisplayResult(result, {});
   }
 
   async gitCommit(

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { gitHelper } from "../../shared/helpers/gitParsers/parser.controller.ts";
 import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
@@ -8,6 +9,18 @@ const enquirer = new Enquirer();
 
 /** Status options supported by the CLI. */
 export type GitStatusFlag = "--short" | "--branch" | "--ignored";
+
+/** Commit metadata displayed in the revision picker. */
+export type GitCommitSummary = {
+  hash: string;
+  shortHash: string;
+  subject: string;
+  author: string;
+  date: string;
+};
+
+/** Diff options supported by the CLI. */
+export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
 
 /** Runs Git operations for the CLI. */
 class GitCommandServices {
@@ -32,6 +45,134 @@ class GitCommandServices {
   /** Returns Git status output and success for the supplied flags. */
   async gitStatus(flags: GitStatusFlag[]): Promise<ExecResult> {
     return exec("git", { args: ["status", ...flags] });
+  }
+
+  /**
+   * Runs Git diff with the given flags and optional revision.
+   * Returns captured output for JSON mode or Git's exit status otherwise.
+   * Reports process startup errors and returns a failing status.
+   */
+  async gitDiff(
+    flags: GitDiffFlag[],
+    commit: string | undefined,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["diff", ...flags];
+    if (commit !== undefined) args.push("--end-of-options", commit, "--");
+    return this.runDisplayCommand(args, capture);
+  }
+
+  /** Shows Git history with the supplied arguments and optionally captures it. */
+  async gitLog(args: string[], capture = false): Promise<ExecResult | number> {
+    return this.runDisplayCommand(["log", ...args], capture);
+  }
+
+  /** Returns up to 50 recent commits across local refs, or Git's error. */
+  async listRecentCommits(): Promise<GitCommitSummary[] | ExecResult> {
+    const result = await exec("git", {
+      args: ["log", "--all", "--max-count=50", "--format=%H%x00%h%x00%s%x00%an%x00%ai", "-z", "--"],
+      preserveStdout: true,
+    });
+    if (!result.success) return result;
+
+    const fields = result.stdout.split("\0");
+    const commits: GitCommitSummary[] = [];
+    for (let index = 0; index + 4 < fields.length; index += 5) {
+      const [hash, shortHash, subject, author, date] = fields.slice(index, index + 5);
+      commits.push({ hash, shortHash, subject, author, date });
+    }
+    return commits;
+  }
+
+  /** Shows a Git object or HEAD and optionally captures the exact output. */
+  async gitShow(
+    object: string | undefined,
+    stat: boolean,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["show"];
+    if (stat) args.push("--stat");
+    if (object !== undefined) args.push("--end-of-options", object, "--");
+    return this.runDisplayCommand(args, capture);
+  }
+
+  /**
+   * Lists selectable Git paths. Working-tree paths include the repository root;
+   * historical paths come from the requested tree. Returns Git errors as results.
+   */
+  async listFilePickerPaths(revision?: string): Promise<{ paths: string[]; root?: string } | ExecResult> {
+    const location = await exec("git", {
+      args: revision === undefined
+        ? ["rev-parse", "--show-toplevel"]
+        : ["rev-parse", "--verify", "--end-of-options", `${revision}^{tree}`],
+      preserveStdout: true,
+    });
+    if (!location.success) return location;
+
+    const rootOrTree = location.stdout.replace(/\n$/, "");
+    const result = await exec("git", {
+      args: revision === undefined
+        ? ["ls-files", "--cached", "--deduplicate", "--full-name", "-z", "--", ":/"]
+        : ["ls-tree", "--full-tree", "-r", "--name-only", "-z", rootOrTree, "--"],
+      preserveStdout: true,
+    });
+    if (!result.success) return result;
+    return {
+      paths: result.stdout.split("\0").filter(Boolean),
+      root: revision === undefined ? rootOrTree : undefined,
+    };
+  }
+
+  /** Shows line attribution for a literal file path with optional filtering. */
+  async gitBlame(
+    file: string,
+    range: string | undefined,
+    ignoreWhitespace: boolean,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    const args = ["blame"];
+    if (range !== undefined) args.push("-L", range);
+    if (ignoreWhitespace) args.push("-w");
+    args.push("--", file);
+    return this.runDisplayCommand(args, capture);
+  }
+
+  private async runDisplayCommand(args: string[], capture: boolean): Promise<ExecResult | number> {
+    if (capture) return exec("git", { args, preserveStdout: true });
+
+    return new Promise((resolve) => {
+      const git = spawn("git", args, { stdio: "inherit" });
+      git.once("error", (error) => {
+        console.error(error.message);
+        resolve(1);
+      });
+      git.once("close", (code) => resolve(code ?? 1));
+    });
+  }
+
+  /** Returns ignored, untracked files relative to the current directory. */
+  async listIgnoredFiles(): Promise<string[] | ExecResult> {
+    const result = await exec("git", {
+      args: ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
+      preserveStdout: true,
+    });
+    return result.success ? result.stdout.split("\0").filter(Boolean) : result;
+  }
+
+  /** Stages pathspecs with Git, streaming its prompt when patch mode is selected. */
+  async stagePaths(
+    paths: string[],
+    options: { patch?: boolean; update?: boolean; force?: boolean },
+    literal = false,
+  ): Promise<ExecResult | number> {
+    const args = literal ? ["--literal-pathspecs", "add"] : ["add"];
+    if (options.patch) args.push("--patch");
+    if (options.update) args.push("--update");
+    if (options.force) args.push("--force");
+    if (paths.length) args.push("--", ...paths);
+
+    if (options.patch) return this.runDisplayCommand(args, false);
+    return exec("git", { args });
   }
 
   async gitAdd(auto: boolean = false): Promise<ExecResult> {
@@ -99,7 +240,9 @@ class GitCommandServices {
       }
     }
 
-    result = await exec(`git add ${files.join(" ")}`);
+    result = await exec("git", {
+      args: ["--literal-pathspecs", "add", "--", ...(selectAll ? ["."] : files)],
+    });
     const target = selectAll ? "all changes" : files?.join(", ");
 
     if (result.success) {

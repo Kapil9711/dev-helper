@@ -7,6 +7,7 @@ export type ExecOptions = {
   timeout?: number;
   throwOnError?: boolean;
   maxBuffer?: number;
+  preserveStdout?: boolean;
 };
 
 export type ExecResult = {
@@ -34,12 +35,13 @@ export async function exec(
     timeout = 10000,
     throwOnError = false,
     maxBuffer = 10 * 1024 * 1024,
+    preserveStdout = false,
   } = options;
 
   return new Promise((resolve, reject) => {
     const handleResult = (error: Error | null, stdout: string, stderr: string) => {
       const result: ExecResult = {
-        stdout: stdout.trim(),
+        stdout: preserveStdout ? stdout : stdout.trim(),
         stderr: stderr.trim() || error?.message || "",
         durationMs: Date.now() - startedAt,
         success: !error,

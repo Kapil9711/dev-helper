@@ -28,5 +28,68 @@ Pass flags directly to skip the prompt, for example
 `vh git status -s -b --ignored`. The long forms for `-s` and `-b` are
 `--short` and `--branch`.
 
+## Git diff
+
+Run `vh git diff` in a terminal to choose options. Press Enter with no options
+selected to show unstaged changes. Use the arrow keys and Space to select
+staged changes, a commit comparison, a summary, or word-level changes.
+Selecting a commit comparison opens a picker with up to 50 recent commits.
+Each entry shows its short hash, author, date and time, and subject. Choose
+**Enter a revision manually** to use an older commit, branch, or tag.
+
+Pass a revision or flags directly to skip the picker, for example
+`vh git diff HEAD~1 --stat` or `vh git diff --cached --word-diff`.
+`--cached` is an alias for `--staged`. Non-interactive and `--json` runs
+skip the picker and show unstaged changes by default.
+
+## Git log
+
+Run `vh git log` in a terminal to choose history options. Press Enter to use
+the preselected `--oneline` format. Use the arrow keys and Space to toggle
+options. Selecting count, author, or since opens a prompt for that value.
+
+Pass flags directly to skip the picker, for example
+`vh git log --oneline --graph --decorate -n 10` or
+`vh git log --author="Ada" --since="2 weeks ago"`. Non-interactive runs and
+`--json` skip the picker and use Git's standard format without flags.
+
+## Git show
+
+Run `vh git show` in a terminal to choose commit details, a file at a revision,
+or a per-file change summary. Next, choose from up to 50 recent commits across
+local refs. Each entry shows the short hash, author, author date and time with
+time zone, and commit subject. Choose **Enter a revision manually** to use a
+branch, tag, or older commit. File mode opens a searchable picker for the selected commit’s files.
+
+Pass a target or `--stat` directly to skip the picker. For example,
+`vh git show HEAD~1`, `vh git show "HEAD:docs/file name.md"`, or
+`vh git show HEAD --stat`. Non-interactive runs and `--json` default to showing
+`HEAD` without prompting.
+
+## Git blame
+
+Run `vh git blame` in a terminal to browse tracked files and choose options.
+Type a file name or path to filter the list, or select a folder to browse it.
+Use the arrow keys and Enter to select a result.
+Select `-L` to enter a line range such as `5,12`, or `-w` to ignore whitespace
+changes when identifying who last changed a line. You can combine both options
+or press Enter with neither selected to show the whole file.
+
+Pass the file and flags directly to skip the picker, for example
+`vh git blame -L 5,12 -w "src/file name.ts"`. Non-interactive and `--json`
+runs require a file argument.
+
+## Git add
+
+Run `vh git add` in a terminal to choose a staging mode. The default lets you
+select changed files or stage the current directory with `.`.
+Choose `-p` for Git's hunk picker, `-u` for updates and deletions of tracked
+files, or `-f` to select ignored files and confirm before staging them.
+
+Pass paths or flags directly to skip the VH picker, for example
+`vh git add "file name.txt"`, `vh git add .`, `vh git add -p`,
+`vh git add -u`, or `vh git add -f ignored.txt`. Patch mode opens Git's own
+prompt and requires running without `--json`.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

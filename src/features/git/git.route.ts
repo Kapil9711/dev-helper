@@ -8,6 +8,10 @@ class GitCommandRouter {
     // acutal commands
     this.gitInit();
     this.gitStatus();
+    this.gitDiff();
+    this.gitLog();
+    this.gitShow();
+    this.gitBlame();
     this.gitAdd();
     this.gitCommit();
     this.gitPush();
@@ -41,10 +45,61 @@ class GitCommandRouter {
       .action(gitCommandController.gitStatus);
   }
 
+  private gitDiff() {
+    this.git
+      .command("diff")
+      .description("Show changes in the working tree or staging area")
+      .argument("[commit]", "Commit or revision to compare against")
+      .option("--cached, --staged", "Show staged changes")
+      .option("--stat", "Show a summary of changes")
+      .option("--word-diff", "Show changes by word")
+      .option("-j, --json")
+      .action(gitCommandController.gitDiff);
+  }
+
+  private gitLog() {
+    this.git
+      .command("log")
+      .description("Show commit history")
+      .option("--oneline", "Show one line per commit")
+      .option("--graph", "Draw the commit graph")
+      .option("--decorate", "Show branch and tag names")
+      .option("-n, --max-count <count>", "Limit the number of commits")
+      .option("--author <pattern>", "Filter by author")
+      .option("--since <date>", "Show commits newer than a date")
+      .option("-j, --json")
+      .action(gitCommandController.gitLog);
+  }
+
+  private gitShow() {
+    this.git
+      .command("show")
+      .description("Show commit details or a file at a revision")
+      .argument("[object]", "A commit or commit:path")
+      .option("--stat", "Show a summary of changes")
+      .option("-j, --json")
+      .action(gitCommandController.gitShow);
+  }
+
+  private gitBlame() {
+    this.git
+      .command("blame")
+      .description("Show who last changed each line of a file")
+      .argument("[file]", "File path")
+      .option("-L <range>", "Show only a line range, such as 5,12")
+      .option("-w, --ignore-whitespace", "Ignore whitespace changes")
+      .option("-j, --json")
+      .action(gitCommandController.gitBlame);
+  }
+
   private gitAdd() {
     this.git
       .command("add")
-      .description("Add files to stagging area")
+      .description("Stage changes in the index")
+      .argument("[paths...]", "Files or directories to stage")
+      .option("-p, --patch", "Interactively stage hunks")
+      .option("-u, --update", "Stage tracked updates and deletions")
+      .option("-f, --force", "Allow staging ignored files")
       .option("-j, --json")
       .action(gitCommandController.gitAdd);
   }
