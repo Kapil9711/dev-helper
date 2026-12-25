@@ -1,7 +1,13 @@
+/** Writes CLI output with an optional per-character delay. */
 export class Writer {
+  /** Writes text to stdout, using the supplied delay in milliseconds when set. */
   async write(text: string, delay?: number): Promise<void> {
-    // If delay is explicitly provided
     const characterDelay = delay ?? this.calculateDelay(text);
+
+    if (characterDelay === 0) {
+      process.stdout.write(text);
+      return;
+    }
 
     for (const char of text) {
       process.stdout.write(char);
@@ -15,6 +21,7 @@ export class Writer {
     }
   }
 
+  /** Writes text with the same delay as write, followed by a newline. */
   async writeln(text: string, delay?: number): Promise<void> {
     await this.write(text, delay);
 
@@ -23,10 +30,10 @@ export class Writer {
 
   private calculateDelay(text: string): number {
     const length = text.length;
-    if (length <= 30) return 26;
-    if (length <= 80) return 20;
-    if (length <= 150) return 8;
-    if (length <= 300) return 4;
+    if (length <= 30) return 8;
+    if (length <= 80) return 6;
+    if (length <= 150) return 3;
+    if (length <= 300) return 2;
     return 1;
   }
 }

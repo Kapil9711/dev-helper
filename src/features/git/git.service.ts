@@ -6,6 +6,9 @@ import Enquirer from "enquirer";
 
 const enquirer = new Enquirer();
 
+/** Status options supported by the CLI. */
+export type GitStatusFlag = "--short" | "--branch" | "--ignored";
+
 /** Runs Git operations for the CLI. */
 class GitCommandServices {
   /**
@@ -26,8 +29,9 @@ class GitCommandServices {
     return exec("git", { args: ["init", "--initial-branch=" + branch] });
   }
 
-  async gitStatus() {
-    return await exec("git status");
+  /** Returns Git status output and success for the supplied flags. */
+  async gitStatus(flags: GitStatusFlag[]): Promise<ExecResult> {
+    return exec("git", { args: ["status", ...flags] });
   }
 
   async gitAdd(auto: boolean = false): Promise<ExecResult> {

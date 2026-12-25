@@ -1,6 +1,7 @@
 import chalk from "chalk";
 import { output } from "../../shared/helpers/output/index.ts";
-import { gitCommandService } from "./git.service.ts";
+import { prompt } from "../../shared/helpers/prompt/prompt.ts";
+import { gitCommandService, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -41,9 +42,32 @@ class GitCommandController {
     await output.autoPrint(result, options);
   }
 
-  async gitStatus(options: CommandOptions) {
-    const result = await gitCommandService.gitStatus();
+  /** Runs Git status using the supplied options or terminal selections. */
+  async gitStatus(options: {
+    json?: boolean;
+    short?: boolean;
+    branch?: boolean;
+    ignored?: boolean;
+  }): Promise<void> {
+    let flags: GitStatusFlag[] = [];
+    if (options.short) flags.push("--short");
+    if (options.branch) flags.push("--branch");
+    if (options.ignored) flags.push("--ignored");
 
+    if (!flags.length && !options.json && process.stdin.isTTY && process.stdout.isTTY) {
+      flags = await prompt.multiselect<GitStatusFlag>({
+        message: "Select Git status options",
+        options: [
+          { value: "--short", label: "-s, --short", hint: "Short format" },
+          { value: "--branch", label: "-b, --branch", hint: "Branch and tracking info" },
+          { value: "--ignored", label: "--ignored", hint: "Include ignored files" },
+        ],
+        initialValues: ["--short"],
+        required: false,
+      });
+    }
+
+    const result = await gitCommandService.gitStatus(flags);
     await output.autoPrint(result, options);
   }
 

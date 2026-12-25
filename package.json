@@ -23,9 +23,9 @@
     "prepublishOnly": "yarn clean && yarn build",
     "dh": "node dist/bin/index.js",
     "build:dashboard": "yarn --cwd dashboard build",
-    "build:server": "tsc -p tsconfig.json",
+    "build:server": "tsc -p tsconfig.json && chmod +x dist/bin/index.js",
     "copy:dashboard": "mkdir -p dist/dashboard && cp -R dashboard/out/. dist/dashboard/",
-    "build": "yarn build:dashboard && yarn run clean && tsc -p tsconfig.json && yarn copy:dashboard"
+    "build": "yarn build:dashboard && yarn run clean && yarn build:server && yarn copy:dashboard"
   },
   "keywords": [
     "cli",

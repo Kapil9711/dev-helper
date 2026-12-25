@@ -34,6 +34,9 @@ class GitCommandRouter {
     this.git
       .command("status")
       .description("Check the status of the git repository")
+      .option("-s, --short", "Show status in short format")
+      .option("-b, --branch", "Show branch and tracking information")
+      .option("--ignored", "Show ignored files")
       .option("-j, --json")
       .action(gitCommandController.gitStatus);
   }
