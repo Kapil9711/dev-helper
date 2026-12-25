@@ -413,5 +413,16 @@ See [GitHub CLI extension upgrade](https://cli.github.com/manual/gh_extension_up
 Run `vh gh environment` to view the [GitHub CLI environment documentation](https://cli.github.com/manual/gh_help_environment).
 It describes supported variables without displaying your current values.
 
+## Expo setup
+
+Run `vh expo setup` from an Expo project to choose `npx expo run` or
+`yarn expo run`. VH saves the runner in `.vh/expo.json` next to the nearest
+`package.json`, so setup also works from inside that project's subdirectories.
+The saved runner is preselected when you run setup again. New projects
+default to npx unless their manifest declares Yarn as the package manager.
+
+For non-interactive setup, use `vh expo setup --runner npx` or
+`vh expo setup --runner yarn`.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

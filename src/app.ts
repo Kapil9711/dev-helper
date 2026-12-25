@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { registerExpoCommand } from "./features/expo/expo.route.ts";
 import { registerGhCommand, runGhCommand } from "./features/gh/gh.route.ts";
 import { gitCommandRouter } from "./features/git/git.route.ts";
 import { logsCommandRouter } from "./features/logs/logs.route.ts";
@@ -27,6 +28,7 @@ export class App {
   registerAllCommands() {
     gitCommandRouter.register(this.program);
     registerGhCommand(this.program);
+    registerExpoCommand(this.program);
     logsCommandRouter.register(this.program);
   }
 }
