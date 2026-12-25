@@ -32,6 +32,11 @@ class GitCommandRouter {
     this.gitMerge();
     this.gitRebase();
     this.gitCherryPick();
+    this.gitRestore();
+    this.gitRevert();
+    this.gitReset();
+    this.gitStash();
+    this.gitTag();
     this.gitRemote();
     this.gitFetch();
   }
@@ -286,6 +291,66 @@ class GitCommandRouter {
       .option("-t, --tags", "Fetch all tags from the selected remotes")
       .option("-j, --json", "Capture fetch output")
       .action(gitCommandController.gitFetch);
+  }
+
+  private gitRestore() {
+    this.git
+      .command("restore")
+      .description("Discard working-tree edits or unstage changes")
+      .argument("[paths...]", "Files or directories to restore")
+      .option("-S, --staged", "Unstage changes and leave the working files alone")
+      .option("-j, --json", "Capture restore output")
+      .action(gitCommandController.gitRestore);
+  }
+
+  private gitRevert() {
+    this.git
+      .command("revert")
+      .description("Undo a commit by creating a new inverse commit")
+      .argument("[commit]", "Commit or revision to revert")
+      .option("--continue", "Continue a paused revert")
+      .option("--abort", "Abort the current revert")
+      .option("-j, --json", "Capture output for a revert or abort")
+      .action(gitCommandController.gitRevert);
+  }
+
+  private gitReset() {
+    this.git
+      .command("reset")
+      .description("Move HEAD to another commit")
+      .argument("[ref]", "Commit or revision to reset to")
+      .option("--soft", "Keep the index and working files")
+      .option("--mixed", "Reset the index and keep working files")
+      .option("--hard", "Reset the index and discard working-tree changes")
+      .option("--yes", "Explicitly confirm a hard reset")
+      .option("-j, --json", "Capture reset output")
+      .action(gitCommandController.gitReset);
+  }
+
+  private gitStash() {
+    this.git
+      .command("stash")
+      .description("Temporarily save or restore local changes")
+      .addArgument(new Argument("[operation]", "Stash operation").choices(["push", "list", "apply", "pop", "drop", "branch"]))
+      .argument("[name]", "Stash ref or new branch name")
+      .argument("[stash]", "Stash ref for the branch operation")
+      .option("-m, --message <text>", "Set a message when saving a stash")
+      .option("--yes", "Explicitly confirm dropping a stash")
+      .option("-j, --json", "Capture stash output")
+      .action(gitCommandController.gitStash);
+  }
+
+  private gitTag() {
+    this.git
+      .command("tag")
+      .description("List or create Git tags")
+      .argument("[name]", "Tag name")
+      .argument("[ref]", "Commit or object to tag")
+      .option("-l, --list", "List tags")
+      .option("-a, --annotate", "Create an annotated tag")
+      .option("-m, --message <text>", "Set the annotated tag message")
+      .option("-j, --json", "Capture tag output")
+      .action(gitCommandController.gitTag);
   }
 
   // auto routes

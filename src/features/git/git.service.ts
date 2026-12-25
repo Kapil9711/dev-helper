@@ -49,8 +49,8 @@ export type GitMergeMode = "merge" | "no-ff" | "squash" | "abort";
 /** The supported native Git rebase operations. */
 export type GitRebaseMode = "rebase" | "interactive" | "continue" | "abort";
 
-/** The supported native Git cherry-pick operations. */
-export type GitCherryPickMode = "pick" | "continue" | "abort";
+/** Native operations for applying or reverting a commit. */
+export type GitCommitReplayMode = "pick" | "continue" | "abort";
 
 /** Remote configuration operations supported by the CLI. */
 export type GitRemoteOperation = "add" | "rename" | "remove" | "set-url";
@@ -73,6 +73,15 @@ export type GitPushOptions = {
   forceUnsafe?: boolean;
   delete?: boolean;
 };
+
+/** How Git updates files and the index when moving HEAD. */
+export type GitResetMode = "soft" | "mixed" | "hard";
+
+/** Native stash actions supported by the CLI. */
+export type GitStashOperation = "push" | "list" | "apply" | "pop" | "drop" | "branch";
+
+/** A stash selector and its commit identity at the time it was listed. */
+export type GitStashEntry = { ref: string; hash: string; subject: string };
 
 /** Diff options supported by the CLI. */
 export type GitDiffFlag = "--staged" | "--stat" | "--word-diff";
@@ -726,19 +735,35 @@ class GitCommandServices {
 
   /** Applies one commit or resumes or aborts a paused cherry-pick. */
   async gitCherryPick(
-    mode: GitCherryPickMode,
+    mode: GitCommitReplayMode,
     revision: string | undefined,
     capture = false,
   ): Promise<ExecResult | number> {
-    const args = ["cherry-pick"];
+    return this.runCommitReplay("cherry-pick", mode, revision, capture);
+  }
+
+  /** Creates an inverse commit or resumes or aborts an in-progress revert. */
+  async gitRevert(
+    mode: GitCommitReplayMode,
+    revision: string | undefined,
+    capture = false,
+  ): Promise<ExecResult | number> {
+    return this.runCommitReplay("revert", mode, revision, capture);
+  }
+
+  private async runCommitReplay(
+    operation: "cherry-pick" | "revert",
+    mode: GitCommitReplayMode,
+    revision: string | undefined,
+    capture: boolean,
+  ): Promise<ExecResult | number> {
     if (mode !== "pick") {
-      return this.runDisplayCommand([...args, `--${mode}`], capture);
+      return this.runDisplayCommand([operation, `--${mode}`], capture);
     }
 
-    const commit = await exec("git", {
-      args: ["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`],
-    });
+    const commit = await this.resolveCommit(revision ?? "HEAD");
     if (!commit.success) return commit;
+    const args = operation === "revert" ? ["revert", "--no-edit"] : ["cherry-pick"];
     return this.runDisplayCommand([...args, "--", commit.stdout], capture);
   }
 
@@ -796,6 +821,93 @@ class GitCommandServices {
 
     const result = await this.runDisplayCommand(args, capture, 0);
     return typeof result === "number" ? result : { ...result, command: "git fetch" };
+  }
+
+  /** Lists paths with changes in the working tree or index for the restore picker. */
+  async listRestorePaths(staged: boolean): Promise<string[] | ExecResult> {
+    const args = ["diff", "--name-only", "--no-relative", "--no-renames", "-z"];
+    if (staged) args.push("--cached");
+    const result = await exec("git", { args: [...args, "--"], preserveStdout: true });
+    return result.success ? result.stdout.split("\0").filter(Boolean) : result;
+  }
+
+  /** Restores working files or unstages paths using native Git. */
+  async gitRestore(paths: string[], staged: boolean, literal: boolean): Promise<ExecResult> {
+    const args = ["restore"];
+    if (staged) args.push("--staged");
+    const targets = literal ? paths.map((path) => `:(top,literal)${path}`) : paths;
+    const result = await exec("git", { args: [...args, "--", ...targets] });
+    if (result.success) result.stdout = staged ? "Unstaged the selected changes." : "Restored the selected working files.";
+    return result;
+  }
+
+  /** Resolves one commit while treating the revision as a literal argument. */
+  async resolveCommit(ref: string): Promise<ExecResult> {
+    return exec("git", { args: ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`] });
+  }
+
+  /** Moves HEAD using the requested native reset mode and a pinned commit. */
+  async gitReset(mode: GitResetMode, commit: string, capture = false): Promise<ExecResult | number> {
+    return this.runDisplayCommand(["reset", `--${mode}`, commit, "--"], capture);
+  }
+
+  /** Lists stash selectors with their commit IDs and labels for the picker. */
+  async listStashChoices(): Promise<GitStashEntry[] | ExecResult> {
+    const result = await exec("git", {
+      args: ["stash", "list", "--format=%gd%x00%H%x00%gs", "-z"],
+      preserveStdout: true,
+    });
+    if (!result.success) return result;
+
+    const fields = result.stdout.split("\0");
+    const choices: GitStashEntry[] = [];
+    for (let index = 0; index + 2 < fields.length; index += 3) {
+      const [ref, hash, subject] = fields.slice(index, index + 3);
+      choices.push({ ref, hash, subject });
+    }
+    return choices;
+  }
+
+  /** Runs a stash action and rejects a selected stash if its selector changed. */
+  async gitStash(
+    operation: GitStashOperation,
+    operands: string[],
+    options: { message?: string; selected?: GitStashEntry; json?: boolean },
+  ): Promise<ExecResult | number> {
+    if (options.selected) {
+      const current = await this.resolveCommit(options.selected.ref);
+      if (!current.success || current.stdout !== options.selected.hash) {
+        return { ...current, success: false, stderr: "The selected stash changed. Select it again." };
+      }
+    }
+
+    const args = ["stash", operation];
+    if (options.message !== undefined) args.push("--message", options.message);
+    if (operands.length) args.push("--", ...operands);
+    return this.runDisplayCommand(args, options.json ?? false);
+  }
+
+  /** Lists local tags, optionally filtered by name pattern. */
+  async gitTagList(pattern: string | undefined, capture = false): Promise<ExecResult | number> {
+    const args = ["tag", "--list"];
+    if (pattern !== undefined) args.push("--", pattern);
+    return this.runDisplayCommand(args, capture);
+  }
+
+  /** Creates a tag, using an annotation when requested or given a message. */
+  async gitTagCreate(
+    name: string,
+    ref: string | undefined,
+    options: { annotate?: boolean; message?: string },
+  ): Promise<ExecResult> {
+    const args = ["tag"];
+    if (options.annotate) args.push("--annotate");
+    if (options.message !== undefined) args.push("--message", options.message);
+    args.push("--", name);
+    if (ref !== undefined) args.push(ref);
+    const result = await exec("git", { args });
+    if (result.success) result.stdout = `Created tag "${name}".`;
+    return result;
   }
 
   // small helpers

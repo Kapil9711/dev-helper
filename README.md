@@ -280,5 +280,55 @@ A force-with-lease push rejects a remote ref that no longer matches Git's
 expected value. Delete removes a ref on the remote. Existing `--force` (lease)
 and `--force-unsafe` flags remain supported.
 
+## Git restore and revert
+
+Run `vh git restore` to choose between discarding working-tree edits and
+unstaging changes, then search for a changed file. The picker confirms before
+discarding edits. `vh git restore <file>` copies the staged version into the
+working tree. `vh git restore --staged <file>` resets the index entry to
+`HEAD` and keeps your working file.
+
+Run `vh git revert` to choose a branch and commit, or pass the commit directly
+with `vh git revert <commit>`. Git creates a new inverse commit using its
+default message, preserving the existing history. If a revert stops on a
+conflict, resolve and stage the changes, then use `vh git revert --continue`.
+Use `vh git revert --abort` to cancel it. Both recovery actions are available
+in the picker.
+
+## Git reset
+
+Run `vh git reset` to choose a mode and select a commit. You can also pass
+the mode and revision directly:
+
+- `vh git reset --soft <ref>` moves HEAD and keeps staged and working changes.
+- `vh git reset --mixed <ref>` moves HEAD, resets the index, and keeps working files.
+- `vh git reset --hard <ref>` also discards staged and working-tree changes.
+  Hard reset requires confirmation. Use `--yes` for explicit confirmation
+  without a prompt.
+
+## Git stash
+
+Run `vh git stash` to save work, list stashes, or search for a saved stash to
+apply, pop, drop, or apply on a new branch. Stash push saves tracked changes.
+Apply keeps the stash; pop removes it after a successful apply. Stash branch
+creates a branch at the stash's original base and applies the stash there.
+Drop requires confirmation.
+
+```sh
+vh git stash push -m "wip"
+vh git stash list
+vh git stash apply 'stash@{0}'
+vh git stash pop 'stash@{0}'
+vh git stash drop 'stash@{0}'
+vh git stash branch work-in-progress 'stash@{0}'
+```
+
+## Git tag
+
+Run `vh git tag` to create an annotated tag, list local tags, or choose a
+remote and push all tags. Use `vh git tag -a v1.0.0 -m "Release v1.0.0"` to
+tag the current commit, or add a revision after the name to tag that commit.
+Publish local tags with `vh git push origin --tags`.
+
 Run the CLI tests with `node --test test/*.test.cjs` after
 `npm run build:server`.

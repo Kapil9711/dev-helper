@@ -4,7 +4,7 @@ import { output } from "../../shared/helpers/output/index.ts";
 import { prompt } from "../../shared/helpers/prompt/prompt.ts";
 import { prepareBranchReplacement, replaceBranchHistory } from "./git-history.service.ts";
 import { resolvePickedFile } from "./git-file-pick.service.ts";
-import { gitCommandService, type GitCherryPickMode, type GitCloneOptions, type GitCommitFlags, type GitDiffFlag, type GitFetchOptions, type GitMergeMode, type GitRebaseMode, type GitRemoteOperation, type GitPullOptions, type GitPushOptions, type GitStatusFlag } from "./git.service.ts";
+import { gitCommandService, type GitCommitReplayMode, type GitCloneOptions, type GitCommitFlags, type GitDiffFlag, type GitFetchOptions, type GitMergeMode, type GitRebaseMode, type GitResetMode, type GitStashEntry, type GitStashOperation, type GitRemoteOperation, type GitPullOptions, type GitPushOptions, type GitStatusFlag } from "./git.service.ts";
 
 export type CommandOptions = {
   json?: boolean;
@@ -85,6 +85,11 @@ class GitCommandController {
     this.gitMerge = this.gitMerge.bind(this);
     this.gitRebase = this.gitRebase.bind(this);
     this.gitCherryPick = this.gitCherryPick.bind(this);
+    this.gitRestore = this.gitRestore.bind(this);
+    this.gitRevert = this.gitRevert.bind(this);
+    this.gitReset = this.gitReset.bind(this);
+    this.gitStash = this.gitStash.bind(this);
+    this.gitTag = this.gitTag.bind(this);
     this.gitRemote = this.gitRemote.bind(this);
     this.gitFetch = this.gitFetch.bind(this);
   }
@@ -363,9 +368,14 @@ class GitCommandController {
       return;
     }
 
+    const path = await this.selectFilePath(result.paths);
+    return result.root ? join(result.root, path) : path;
+  }
+
+  private async selectFilePath(paths: string[]): Promise<string> {
     let folder = "";
     while (true) {
-      const files = result.paths.filter((path) => path.startsWith(folder));
+      const files = paths.filter((path) => path.startsWith(folder));
       const folders = new Set<string>();
       for (const path of files) {
         const slash = path.indexOf("/", folder.length);
@@ -388,7 +398,7 @@ class GitCommandController {
       } else if (selection.endsWith("/")) {
         folder = selection;
       } else {
-        return result.root ? join(result.root, selection) : selection;
+        return selection;
       }
     }
   }
@@ -790,7 +800,7 @@ class GitCommandController {
         { value: manual, label: "Enter a branch name manually" },
       ],
     });
-    return branch === manual ? this.promptRemoteValue("Remote branch name", "main") : branch;
+    return branch === manual ? this.promptRequiredValue("Remote branch name", "main") : branch;
   }
 
   async gitCheckout(branch: string, options: CommandOptions) {
@@ -1117,11 +1127,11 @@ class GitCommandController {
       return;
     }
 
-    let mode: GitCherryPickMode | "file" | "patch" = options.abort ? "abort" : options.continue ? "continue"
+    let mode: GitCommitReplayMode | "file" | "patch" = options.abort ? "abort" : options.continue ? "continue"
       : options.patch ? "patch" : options.file !== undefined ? "file" : "pick";
     const interactive = Boolean(!options.json && process.stdin.isTTY && process.stdout.isTTY);
     if (!copying && mode === "pick" && revision === undefined && interactive) {
-      mode = await prompt.select<GitCherryPickMode | "file" | "patch">({
+      mode = await prompt.select<GitCommitReplayMode | "file" | "patch">({
         message: "Choose a cherry-pick operation",
         options: [
           { value: "pick", label: "Cherry-pick a commit" },
@@ -1148,7 +1158,7 @@ class GitCommandController {
         process.exitCode = 1;
         return;
       }
-      revision = await this.selectCherryPickRevision();
+      revision = await this.selectSourceRevision();
       if (revision === undefined) return;
     }
 
@@ -1159,7 +1169,7 @@ class GitCommandController {
     await this.printGitDisplayResult(await gitCommandService.gitCherryPick(mode, revision, options.json), options);
   }
 
-  private async selectCherryPickRevision(): Promise<string | undefined> {
+  private async selectSourceRevision(): Promise<string | undefined> {
     const branches = await gitCommandService.listBranchChoices(true);
     if (!Array.isArray(branches)) {
       await this.printGitDisplayResult(branches, {});
@@ -1239,7 +1249,7 @@ class GitCommandController {
     }
 
     if (interactive && name === undefined) {
-      name = operation === "add" ? await this.promptRemoteValue("Remote name", "origin")
+      name = operation === "add" ? await this.promptRequiredValue("Remote name", "origin")
         : await this.selectRemoteName();
       if (name === undefined) return;
       if (operation === "remove") {
@@ -1247,8 +1257,8 @@ class GitCommandController {
       }
     }
     if (interactive && name && value === undefined && operation !== "remove") {
-      value = operation === "rename" ? await this.promptRemoteValue("New remote name", "upstream")
-        : await this.promptRemoteValue("Remote URL", "https://example.com/project.git");
+      value = operation === "rename" ? await this.promptRequiredValue("New remote name", "upstream")
+        : await this.promptRequiredValue("Remote URL", "https://example.com/project.git");
     }
 
     if (!name || (operation === "remove" ? value !== undefined : !value)) {
@@ -1283,7 +1293,7 @@ class GitCommandController {
     });
   }
 
-  private async promptRemoteValue(message: string, placeholder: string): Promise<string> {
+  private async promptRequiredValue(message: string, placeholder: string): Promise<string> {
     return (await prompt.input({
       message,
       placeholder,
@@ -1337,6 +1347,310 @@ class GitCommandController {
     }
 
     await this.printGitDisplayResult(await gitCommandService.gitFetch(remote, flags, options.json), options);
+  }
+
+  /** Restores explicit paths or lets the user choose from files with changes. */
+  async gitRestore(
+    paths: string[],
+    options: { staged?: boolean; json?: boolean },
+  ): Promise<void> {
+    let staged = options.staged ?? false;
+    const picked = Boolean(!paths.length && !options.json && process.stdin.isTTY && process.stdout.isTTY);
+    if (picked) {
+      if (!staged) {
+        const mode = await prompt.select<"worktree" | "staged">({
+          message: "Choose a Git restore operation",
+          options: [
+            { value: "worktree", label: "Discard working-tree edits", hint: "Restore from the index" },
+            { value: "staged", label: "--staged", hint: "Unstage changes and keep edits" },
+          ],
+          initialValue: "worktree",
+        });
+        staged = mode === "staged";
+      }
+
+      const choices = await gitCommandService.listRestorePaths(staged);
+      if (!Array.isArray(choices)) {
+        await this.printGitDisplayResult(choices, options);
+        return;
+      }
+      if (!choices.length) {
+        await output.info(staged ? "No staged changes to unstage." : "No working-tree edits to discard.");
+        return;
+      }
+      const path = await this.selectFilePath(choices);
+      if (!staged) {
+        await prompt.confirm({ message: `Discard working-tree edits to ${JSON.stringify(path)}?`, initialValue: false });
+      }
+      paths = [path];
+    }
+
+    if (!paths.length) {
+      console.error("Specify a file. Usage: vh git restore [--staged] <file>");
+      process.exitCode = 1;
+      return;
+    }
+
+    await this.printGitDisplayResult(await gitCommandService.gitRestore(paths, staged, picked), options);
+  }
+
+  /** Reverts one commit or lets the user recover from a paused revert. */
+  async gitRevert(
+    revision: string | undefined,
+    options: { continue?: boolean; abort?: boolean; json?: boolean },
+  ): Promise<void> {
+    if ((options.continue || options.abort) &&
+        (revision !== undefined || (options.continue && options.abort))) {
+      console.error("Use --continue or --abort separately from a commit and each other.");
+      process.exitCode = 1;
+      return;
+    }
+    if (options.continue && options.json) {
+      console.error("Run --continue without --json so Git can open its editor.");
+      process.exitCode = 1;
+      return;
+    }
+
+    let mode: GitCommitReplayMode = options.abort ? "abort" : options.continue ? "continue" : "pick";
+    if (revision === undefined && mode === "pick" &&
+        !options.json && process.stdin.isTTY && process.stdout.isTTY) {
+      mode = await prompt.select<GitCommitReplayMode>({
+        message: "Choose a Git revert operation",
+        options: [
+          { value: "pick", label: "Revert a commit", hint: "Create a new inverse commit" },
+          { value: "continue", label: "--continue", hint: "Resume a paused revert" },
+          { value: "abort", label: "--abort", hint: "Abort the current revert" },
+        ],
+        initialValue: "pick",
+      });
+      if (mode === "pick") {
+        revision = await this.selectSourceRevision();
+        if (revision === undefined) return;
+      } else if (mode === "abort") {
+        await prompt.confirm({ message: "Abort the current revert?", initialValue: false });
+      }
+    }
+
+    if (mode === "pick" && !revision) {
+      console.error("Specify a commit. Usage: vh git revert <commit>");
+      process.exitCode = 1;
+      return;
+    }
+
+    await this.printGitDisplayResult(await gitCommandService.gitRevert(mode, revision, options.json), options);
+  }
+
+  /** Resets to an explicit or selected commit, confirming hard resets. */
+  async gitReset(
+    revision: string | undefined,
+    options: { soft?: boolean; mixed?: boolean; hard?: boolean; yes?: boolean; json?: boolean },
+  ): Promise<void> {
+    const modes = (["soft", "mixed", "hard"] as const).filter((mode) => options[mode]);
+    if (modes.length > 1 || (options.yes && !options.hard)) {
+      console.error("Choose one reset mode. Use --yes only with --hard.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    let mode: GitResetMode = modes[0] ?? "mixed";
+    if (revision === undefined && interactive) {
+      if (!modes.length) {
+        mode = await prompt.select<GitResetMode>({
+          message: "Choose a Git reset mode",
+          options: [
+            { value: "soft", label: "--soft", hint: "Keep staged changes and working files" },
+            { value: "mixed", label: "--mixed", hint: "Unstage changes and keep working files" },
+            { value: "hard", label: "--hard", hint: "Discard staged and working-tree changes" },
+          ],
+          initialValue: "mixed",
+        });
+      }
+      revision = await this.selectSourceRevision();
+      if (revision === undefined) return;
+    }
+
+    if (mode === "hard" && !interactive && !options.yes) {
+      console.error("Hard reset requires explicit confirmation. Use --yes when running without a prompt.");
+      process.exitCode = 1;
+      return;
+    }
+
+    const resolved = await gitCommandService.resolveCommit(revision ?? "HEAD");
+    if (!resolved.success) {
+      await this.printGitDisplayResult(resolved, options);
+      return;
+    }
+    if (mode === "hard" && !options.yes) {
+      await prompt.confirm({
+        message: `Hard reset to ${resolved.stdout.slice(0, 12)} and discard staged and working-tree changes?`,
+        initialValue: false,
+      });
+    }
+
+    await this.printGitDisplayResult(await gitCommandService.gitReset(mode, resolved.stdout, options.json), options);
+  }
+
+  /** Runs a direct stash operation or prompts for the action and stash entry. */
+  async gitStash(
+    operation: GitStashOperation | undefined,
+    name: string | undefined,
+    stash: string | undefined,
+    options: { message?: string; yes?: boolean; json?: boolean },
+  ): Promise<void> {
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    const picked = operation === undefined && interactive && options.message === undefined && !options.yes;
+    if (picked) {
+      operation = await prompt.select<GitStashOperation>({
+        message: "Choose a Git stash operation",
+        options: [
+          { value: "push", label: "Push", hint: "Save tracked changes" },
+          { value: "list", label: "List", hint: "Show saved stashes" },
+          { value: "apply", label: "Apply", hint: "Restore changes and keep the stash" },
+          { value: "pop", label: "Pop", hint: "Restore changes and remove the stash on success" },
+          { value: "drop", label: "Drop", hint: "Remove a saved stash" },
+          { value: "branch", label: "Branch", hint: "Create a branch and apply a stash" },
+        ],
+        initialValue: "push",
+      });
+    }
+
+    operation ??= options.message === undefined ? undefined : "push";
+    if (!operation || (options.message !== undefined && operation !== "push") ||
+        (options.yes && operation !== "drop") || (stash !== undefined && operation !== "branch") ||
+        (name !== undefined && (operation === "push" || operation === "list"))) {
+      console.error("Specify a stash operation and its arguments. Use -m with push and --yes with drop.");
+      process.exitCode = 1;
+      return;
+    }
+
+    if (operation === "drop" && !interactive && !options.yes) {
+      console.error("Dropping a stash requires confirmation. Use --yes when running without a prompt.");
+      process.exitCode = 1;
+      return;
+    }
+
+    return this.runStashOperation(operation, name, stash, picked, Boolean(interactive), options);
+  }
+
+  private async runStashOperation(
+    operation: GitStashOperation,
+    name: string | undefined,
+    stash: string | undefined,
+    picked: boolean,
+    interactive: boolean,
+    options: { message?: string; yes?: boolean; json?: boolean },
+  ): Promise<void> {
+    if (operation === "branch" && !name) {
+      if (!interactive) {
+        console.error("Specify a new branch name. Usage: vh git stash branch <name> [stash]");
+        process.exitCode = 1;
+        return;
+      }
+      name = await this.promptRequiredValue("New branch name", "work-in-progress");
+    }
+
+    let message = options.message;
+    let selected: GitStashEntry | undefined;
+    if (picked && operation === "push") {
+      const text = await prompt.input({ message: "Stash message (optional)" });
+      message = text.trim() ? text : undefined;
+    } else if ((picked && operation !== "list") || (operation === "drop" && name === undefined && interactive && !options.yes)) {
+      selected = await this.selectStashEntry();
+      if (selected === undefined) return;
+      if (operation === "branch") stash = selected.ref;
+      else name = selected.ref;
+    }
+
+    if (operation === "drop" && !options.yes) {
+      const ref = name ?? "stash@{0}";
+      if (!selected) {
+        const selector = /^\d+$/.test(ref) ? `stash@{${ref}}` : ref;
+        const resolved = await gitCommandService.resolveCommit(selector);
+        if (!resolved.success) {
+          await this.printGitDisplayResult(resolved, options);
+          return;
+        }
+        selected = { ref: selector, hash: resolved.stdout, subject: "" };
+      }
+      await prompt.confirm({ message: `Drop ${ref}?`, initialValue: false });
+    }
+
+    const operands = [name, stash].filter((operand): operand is string => operand !== undefined);
+    const result = await gitCommandService.gitStash(operation, operands, { message, selected, json: options.json });
+    await this.printGitDisplayResult(result, options);
+  }
+
+  private async selectStashEntry(): Promise<GitStashEntry | undefined> {
+    const entries = await gitCommandService.listStashChoices();
+    if (!Array.isArray(entries)) {
+      await this.printGitDisplayResult(entries, {});
+      return;
+    }
+    if (!entries.length) {
+      await output.info("No saved stashes.");
+      return;
+    }
+    return prompt.autocomplete({
+      message: "Select a stash",
+      placeholder: "Search saved stashes",
+      options: entries.map((entry) => ({
+        value: entry,
+        label: `${entry.ref}  ${JSON.stringify(entry.subject).slice(1, -1)}`,
+      })),
+    });
+  }
+
+  /** Lists tags, creates a tag, or pushes tags via the interactive menu. */
+  async gitTag(
+    name: string | undefined,
+    ref: string | undefined,
+    options: { annotate?: boolean; list?: boolean; message?: string; json?: boolean },
+  ): Promise<void> {
+    const interactive = !options.json && process.stdin.isTTY && process.stdout.isTTY;
+    let { annotate, list, message } = options;
+    if (name === undefined && !list && !annotate && message === undefined && interactive) {
+      const mode = await prompt.select<"create" | "list" | "push">({
+        message: "Choose a Git tag operation",
+        options: [
+          { value: "create", label: "Create an annotated tag" },
+          { value: "list", label: "List tags" },
+          { value: "push", label: "Push all tags to a remote" },
+        ],
+        initialValue: "create",
+      });
+      if (mode === "push") {
+        const remote = await this.selectRemoteName("Select a remote to push tags to");
+        if (remote !== undefined) {
+          await this.printGitDisplayResult(await gitCommandService.gitPushWithOptions(remote, [], { tags: true }), options);
+        }
+        return;
+      }
+      list = mode === "list";
+      annotate = mode === "create";
+    }
+
+    if (list || (name === undefined && !annotate && message === undefined)) {
+      if (annotate || message !== undefined || ref !== undefined) {
+        console.error("Use --list separately from tag creation options.");
+        process.exitCode = 1;
+        return;
+      }
+      await this.printGitDisplayResult(await gitCommandService.gitTagList(name, options.json), options);
+      return;
+    }
+
+    if (name === undefined && interactive) name = await this.promptRequiredValue("Tag name", "v1.0.0");
+    if (annotate && message === undefined && interactive) {
+      message = await this.promptRequiredValue("Tag message", "Release v1.0.0");
+    }
+    if (!name || (annotate && message === undefined)) {
+      console.error("Specify a tag name and a message for an annotated tag. Usage: vh git tag -a <name> -m <message>");
+      process.exitCode = 1;
+      return;
+    }
+
+    await this.printGitDisplayResult(await gitCommandService.gitTagCreate(name, ref, { annotate, message }), options);
   }
 
   // combined controllers
