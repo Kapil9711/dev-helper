@@ -36,6 +36,8 @@ function fixture(t) {
     writeFileSync(join(directory, "emulator"),
       `#!/bin/sh\nexec "$VH_EMULATOR_NODE" "$VH_EMULATOR_SCRIPT" ${origin} "$@"\n`, { mode: 0o755 });
   }
+  writeFileSync(join(bin, "adb"),
+    '#!/bin/sh\nexec "$VH_EMULATOR_NODE" "$VH_EMULATOR_SCRIPT" adb "$@"\n', { mode: 0o755 });
   const run = (args, env = {}, input = "") => spawnSync(process.execPath, [cli, "emulator", ...args], {
     cwd, input, encoding: "utf8", timeout: 5000,
     env: {
@@ -85,4 +87,24 @@ test("missing emulator reports how to install it and returns 127", (t) => {
   assert.equal(result.status, 127);
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /Install it in SDK Manager/);
+});
+
+test("stop sends a targeted ADB console command and returns its exit status", (t) => {
+  const { cwd, run, empty } = fixture(t);
+  assert.deepEqual(output(run(["stop", "emulator-5556"], { VH_EMULATOR_STATUS: "7", HOME: empty }), 7), {
+    origin: "adb", args: ["-s", "emulator-5556", "emu", "kill"], cwd, input: "",
+  });
+});
+
+test("stop requires an emulator serial in scripts and handles missing ADB", (t) => {
+  const { run, empty } = fixture(t);
+  for (const args of [["stop"], ["stop", "all"], ["stop", "physical-device"], ["stop", "emulator-5554", "extra"]]) {
+    const result = run(args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Usage: vh emulator stop/);
+  }
+  const missing = run(["stop", "emulator-5554"], { PATH: empty });
+  assert.equal(missing.status, 127);
+  assert.match(missing.stderr, /Could not find adb/);
 });
