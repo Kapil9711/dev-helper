@@ -9,6 +9,7 @@ export type CommandOptions = {
   newBranch: boolean;
 };
 
+/** Routes Git CLI actions to the service and formats their results. */
 class GitCommandController {
   constructor() {
     this.gitInit = this.gitInit.bind(this);
@@ -27,8 +28,16 @@ class GitCommandController {
     this.gitBranch = this.gitBranch.bind(this);
   }
 
-  async gitInit(options: CommandOptions) {
-    const result = await gitCommandService.gitInit();
+  /**
+   * Initializes Git using the optional initial branch and output options.
+   * Reports Git errors and sets a failing exit status.
+   */
+  async gitInit(options: { json?: boolean; initialBranch?: string }): Promise<void> {
+    const result = await gitCommandService.gitInit(
+      options.initialBranch,
+      !options.json && Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    );
+    if (!result.success) process.exitCode = 1;
     await output.autoPrint(result, options);
   }
 

@@ -6,9 +6,24 @@ import Enquirer from "enquirer";
 
 const enquirer = new Enquirer();
 
+/** Runs Git operations for the CLI. */
 class GitCommandServices {
-  async gitInit() {
-    return await exec("git init");
+  /**
+   * Initializes the current directory with the requested branch.
+   * Prompts when enabled and no branch was supplied, with main as the default.
+   * Returns Git's output and success status.
+   */
+  async gitInit(initialBranch: string | undefined, interactive: boolean): Promise<ExecResult> {
+    const defaultBranch = "main";
+    const branch = initialBranch ?? (interactive
+      ? (await prompt.input({
+          message: "Initial branch name",
+          placeholder: defaultBranch,
+          defaultValue: defaultBranch,
+        })).trim() || defaultBranch
+      : defaultBranch);
+
+    return exec("git", { args: ["init", "--initial-branch=" + branch] });
   }
 
   async gitStatus() {

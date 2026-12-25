@@ -1,6 +1,7 @@
-import { exec as nodeExec } from "child_process";
+import { exec as nodeExec, execFile } from "child_process";
 
 export type ExecOptions = {
+  args?: string[];
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeout?: number;
@@ -16,6 +17,10 @@ export type ExecResult = {
   command: string;
 };
 
+/**
+ * Runs a command and returns its output and status. Supplying args executes
+ * the command directly. With throwOnError enabled, a failed command rejects.
+ */
 export async function exec(
   command: string,
   options: ExecOptions = {},
@@ -23,6 +28,7 @@ export async function exec(
   const startedAt = Date.now();
 
   const {
+    args,
     cwd,
     env,
     timeout = 10000,
@@ -31,28 +37,26 @@ export async function exec(
   } = options;
 
   return new Promise((resolve, reject) => {
-    nodeExec(
-      command,
-      {
-        cwd,
-        env,
-        timeout,
-        maxBuffer,
-      },
-      (error, stdout, stderr) => {
-        const result: ExecResult = {
-          stdout: stdout.trim(),
-          stderr: stderr.trim(),
-          durationMs: Date.now() - startedAt,
-          success: !error,
-          command,
-        };
-        if (error && throwOnError) {
-          const finalError = new Error(stderr.trim() || error.message);
-          return reject(finalError);
-        }
-        resolve(result);
-      },
-    );
+    const handleResult = (error: Error | null, stdout: string, stderr: string) => {
+      const result: ExecResult = {
+        stdout: stdout.trim(),
+        stderr: stderr.trim() || error?.message || "",
+        durationMs: Date.now() - startedAt,
+        success: !error,
+        command: args ? [command, ...args].join(" ") : command,
+      };
+      if (error && throwOnError) {
+        reject(new Error(result.stderr));
+        return;
+      }
+      resolve(result);
+    };
+
+    const processOptions = { cwd, env, timeout, maxBuffer };
+    if (args) {
+      execFile(command, args, processOptions, handleResult);
+    } else {
+      nodeExec(command, processOptions, handleResult);
+    }
   });
 }

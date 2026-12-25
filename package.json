@@ -1,6 +1,6 @@
 {
-  "name": "vh-dev-helper",
-  "version": "1.0.4",
+  "name": "vh-cli",
+  "version": "1.0.0",
   "description": "Developer productivity CLI and dashboard toolkit",
   "type": "commonjs",
   "main": "dist/bin/index.js",
@@ -9,6 +9,7 @@
   },
   "files": [
     "dist/**/*",
+    "shell/git-init.sh",
     "README.md",
     "LICENSE"
   ],

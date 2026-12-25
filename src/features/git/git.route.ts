@@ -26,6 +26,7 @@ class GitCommandRouter {
     this.git
       .command("init")
       .description("Initialize a git repository")
+      .option("-b, --initial-branch <name>", "Name of the initial branch")
       .option("-j, --json")
       .action(gitCommandController.gitInit);
   }

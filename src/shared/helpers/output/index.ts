@@ -1,6 +1,5 @@
 import chalk from "chalk";
 import { ExecResult } from "../shell/exec.ts";
-import { CommandOptions } from "../../../features/git/git.controller.ts";
 import { GitCurrentBranch } from "../gitParsers/parser.types.ts";
 import { writer } from "../../ui/writer/index.ts";
 import Table from "cli-table3";
@@ -13,7 +12,7 @@ type OutputProps = {
 };
 
 class Output {
-  async autoPrint(result: ExecResult, options?: CommandOptions) {
+  async autoPrint(result: ExecResult, options?: { json?: boolean }) {
     const isPrintJson = options?.json;
     if (isPrintJson) {
       return output.json(result);
